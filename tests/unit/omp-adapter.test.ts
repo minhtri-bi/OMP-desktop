@@ -962,7 +962,7 @@ setInterval(() => {}, 10000);
     }
   });
 
-  it("sends set_ask_dialog before negotiate_protocol so session_start hooks can emit structured Ask dialogs", async () => {
+  it("sends set_ask_dialog before negotiate_protocol and handles both early select fallback and structured Ask during session_start", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-adapter-startup-ask-"));
     try {
       const orderFile = path.join(tmp, "frame-order.jsonl");
@@ -975,6 +975,7 @@ const readline = require("node:readline");
 const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
 
 let askEnabled = false;
+let startupSelectAnswered = false;
 let startupAskAnswered = false;
 let queuedNegotiate = null;
 
@@ -986,6 +987,28 @@ send({
   maxReassembledFrameBytes: 67108864,
   supportsBashExcludeFromContext: true,
 });
+// Mirror pinned OMP racing into session_start before reading set_ask_dialog:
+// an immediate prompt falls back to select while later startup prompts use structured ask.
+send({
+  type: "extension_ui_request",
+  id: "startup-select-1",
+  method: "select",
+  title: "Early startup choice",
+  options: ["Continue", "Abort"],
+});
+
+const maybeFinishNegotiate = () => {
+  if (startupSelectAnswered && startupAskAnswered && queuedNegotiate) {
+    send({
+      id: queuedNegotiate.id,
+      type: "response",
+      command: "negotiate_protocol",
+      success: true,
+      data: { protocolVersion: 2 },
+    });
+    queuedNegotiate = null;
+  }
+};
 
 const rl = readline.createInterface({ input: process.stdin });
 rl.on("line", (line) => {
@@ -994,7 +1017,7 @@ rl.on("line", (line) => {
   if (msg.type === "set_ask_dialog") {
     askEnabled = msg.enabled === true;
     send({ id: msg.id, type: "response", command: "set_ask_dialog", success: true });
-    if (askEnabled) {
+    if (askEnabled && startupSelectAnswered) {
       send({
         type: "extension_ui_request",
         id: "startup-ask-1",
@@ -1010,24 +1033,28 @@ rl.on("line", (line) => {
       });
     }
   } else if (msg.type === "negotiate_protocol") {
-    if (startupAskAnswered) {
-      send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
-    } else {
-      // Mirror OMP session_start behavior: queue negotiate_protocol until startup hook finishes
-      queuedNegotiate = msg;
+    queuedNegotiate = msg;
+    maybeFinishNegotiate();
+  } else if (msg.type === "extension_ui_response" && msg.id === "startup-select-1") {
+    startupSelectAnswered = msg.value === "Continue";
+    if (startupSelectAnswered && askEnabled) {
+      send({
+        type: "extension_ui_request",
+        id: "startup-ask-1",
+        method: "ask",
+        questions: [
+          {
+            id: "q-init",
+            question: "Select startup profile?",
+            options: [{ label: "Safe" }, { label: "Fast" }],
+            recommended: 0,
+          },
+        ],
+      });
     }
   } else if (msg.type === "extension_ui_response" && msg.id === "startup-ask-1") {
     startupAskAnswered = Array.isArray(msg.answers) && msg.answers[0]?.selectedOptions?.[0] === "Safe";
-    if (queuedNegotiate) {
-      send({
-        id: queuedNegotiate.id,
-        type: "response",
-        command: "negotiate_protocol",
-        success: startupAskAnswered,
-        data: { protocolVersion: 2 },
-      });
-      queuedNegotiate = null;
-    }
+    maybeFinishNegotiate();
   }
 });
 rl.on("close", () => process.exit(0));
@@ -1037,7 +1064,14 @@ rl.on("close", () => process.exit(0));
       const adapter = new OmpRuntimeAdapter();
       const observedDialogs: string[] = [];
       adapter.onEvent((ev) => {
-        if (ev.type === "dialog_request" && ev.request.method === "ask" && ev.request.id === "startup-ask-1") {
+        if (ev.type === "dialog_request" && ev.request.method === "select" && ev.request.id === "startup-select-1") {
+          observedDialogs.push(ev.request.id);
+          void adapter.respondToDialog({
+            id: "startup-select-1",
+            kind: "value",
+            value: "Continue",
+          });
+        } else if (ev.type === "dialog_request" && ev.request.method === "ask" && ev.request.id === "startup-ask-1") {
           observedDialogs.push(ev.request.id);
           void adapter.respondToDialog({
             id: "startup-ask-1",
@@ -1058,7 +1092,7 @@ rl.on("close", () => process.exit(0));
       });
 
       expect(meta.negotiatedProtocolVersion).toBe(2);
-      expect(observedDialogs).toEqual(["startup-ask-1"]);
+      expect(observedDialogs).toEqual(["startup-select-1", "startup-ask-1"]);
 
       await adapter.dispose();
 
@@ -1067,9 +1101,11 @@ rl.on("close", () => process.exit(0));
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line) as string);
-      expect(receivedTypes[0]).toBe("set_ask_dialog");
-      expect(receivedTypes[1]).toBe("negotiate_protocol");
-      expect(receivedTypes).toContain("extension_ui_response");
+      expect(receivedTypes.indexOf("set_ask_dialog")).toBeGreaterThanOrEqual(0);
+      expect(receivedTypes.indexOf("set_ask_dialog")).toBeLessThan(
+        receivedTypes.indexOf("negotiate_protocol"),
+      );
+      expect(receivedTypes.filter((t) => t === "extension_ui_response")).toHaveLength(2);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
