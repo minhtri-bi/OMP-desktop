@@ -143,7 +143,7 @@ export interface OmpAdapter {
 
 ## Protocol & lifecycle requirements
 
-1. **Handshake**: Wait for `ready` -> immediately send `negotiate_protocol` (`protocolVersion: 2`) -> fail startup if v2 fails -> enable `set_ask_dialog` (`enabled: true`) if the UI supports native `ask` dialogs.
+1. **Handshake**: Wait for `ready` -> immediately enable `set_ask_dialog` (`enabled: true`) if the UI supports native `ask` dialogs (because OMP handles `set_ask_dialog` during `session_start` hooks while queuing `negotiate_protocol`, while keeping `select`/`editor` handling active if a startup hook prompts before `set_ask_dialog` is processed) -> send `negotiate_protocol` (`protocolVersion: 2`) -> fail startup if v2 fails.
 2. **Protocol v2 chunk validation**: Validate sequential `chunkId`, `index` (`0..count-1`), `count`, `byteLength <= maxReassembledFrameBytes`, reject interleaved chunks, decode strict UTF-8, and parse one JSON object.
 3. **Transcript retention**: Keep streamed `message_end` objects in adapter/store state; never assume `agent_end.messages` contains the entire turn history.
 4. **Pagination errors**: Surface `session_busy` and `stale_cursor` error codes explicitly so the UI retries cleanly instead of merging mismatched pages.
