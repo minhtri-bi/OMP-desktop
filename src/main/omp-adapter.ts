@@ -445,6 +445,17 @@ export class OmpRuntimeAdapter {
 
     try {
       const initialMeta = await readyPromise;
+      if (config.supportsAskDialog === true) {
+        // Send set_ask_dialog immediately after `ready` and BEFORE `negotiate_protocol`:
+        // OMP handles `set_ask_dialog` during `session_start` hooks while queuing
+        // `negotiate_protocol` until startup hooks finish.
+        this.writeRawFrame({
+          id: "omp-ask-init",
+          type: "set_ask_dialog",
+          enabled: true,
+        });
+      }
+
       if (config.requireProtocolV2) {
         const negResp = await this.sendCommand({
           type: "negotiate_protocol",
@@ -455,14 +466,6 @@ export class OmpRuntimeAdapter {
             `OMP RPC protocol v2 negotiation failed: ${String(negResp.error ?? "unknown")}`,
           );
         }
-      }
-
-      if (config.supportsAskDialog === true) {
-        this.writeRawFrame({
-          id: "omp-ask-init",
-          type: "set_ask_dialog",
-          enabled: true,
-        });
       }
 
       this.readyMetadata = {

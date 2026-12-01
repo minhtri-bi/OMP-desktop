@@ -414,9 +414,24 @@ export class DesktopStateStore {
 
     if (!renamed) {
       try {
-        // Snapshot the last known-good state file into backupPath BEFORE overwriting live file
-        if (fs.existsSync(this.filePath)) {
-          fs.copyFileSync(this.filePath, this.backupPath);
+        // Snapshot the existing primary file into backupPath ONLY if it parses as valid state,
+        // so a corrupt primary restored from backup at startup never overwrites the good backup.
+        if (this.tryLoadFromPath(this.filePath) !== null) {
+          const bakTmp = `${this.backupPath}.${process.pid}.${Date.now()}.tmp`;
+          try {
+            fs.copyFileSync(this.filePath, bakTmp);
+            try {
+              fs.renameSync(bakTmp, this.backupPath);
+            } catch {
+              fs.copyFileSync(bakTmp, this.backupPath);
+            }
+          } finally {
+            try {
+              fs.unlinkSync(bakTmp);
+            } catch {
+              // ignore best-effort temp cleanup
+            }
+          }
         }
         fs.copyFileSync(tmpPath, this.filePath);
       } finally {

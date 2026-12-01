@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   canonicalizeExistingPath,
   deriveWorkspaceDisplayName,
@@ -246,6 +246,80 @@ describe("DesktopStateStore (durable workspace & chat persistence)", () => {
       }
       expect(winDriveChat.title).toBe("D:/ Chat");
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("never overwrites a recoverable backup with a corrupt primary file during fallback save", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-state-bak-guard-"));
+    try {
+      const userDataDir = path.join(tmp, "user-data");
+      const store = new DesktopStateStore(userDataDir);
+      const primaryPath = store.getFilePath();
+      const backupPath = `${primaryPath}.bak`;
+
+      // Seed a valid backup, then corrupt the primary file (simulating crash recovery at startup)
+      store.save({
+        workspaces: [],
+        activeWorkspaceId: null,
+        activeChatId: "chat-standalone-default",
+        chats: [
+          {
+            chatId: "chat-standalone-default",
+            title: "Recovered Standalone",
+            owningBinding: {
+              kind: "standalone",
+              chatId: "chat-standalone-default",
+              attachedCanonicalPaths: [],
+            },
+            messages: [
+              {
+                messageId: "m-recovered",
+                role: "user",
+                text: "valuable history",
+                isRestoredMessage: false,
+              },
+            ],
+            composerDraft: "draft",
+          },
+        ],
+      });
+      fs.copyFileSync(primaryPath, backupPath);
+      fs.writeFileSync(primaryPath, "{corrupt-primary-json", "utf8");
+
+      // Startup recovers from backupPath cleanly
+      const recovered = store.load();
+      expect(recovered?.chats[0]?.messages[0]?.text).toBe("valuable history");
+
+      // Simulate rename failing AND fallback overwrite of primary failing
+      const origCopy = fs.copyFileSync.bind(fs);
+      vi.spyOn(fs, "renameSync").mockImplementation(() => {
+        throw new Error("EPERM: simulated Windows AV lock");
+      });
+      vi.spyOn(fs, "copyFileSync").mockImplementation((src, dest, mode) => {
+        if (String(dest) === primaryPath) {
+          throw new Error("ENOSPC: simulated primary overwrite failure");
+        }
+        return origCopy(src, dest, mode);
+      });
+
+      expect(() =>
+        store.save({
+          workspaces: [],
+          activeWorkspaceId: null,
+          activeChatId: "chat-standalone-default",
+          chats: [],
+        }),
+      ).toThrow(/ENOSPC/);
+
+      vi.restoreAllMocks();
+
+      // Recoverable backup MUST remain intact and loadable
+      const stillRecovered = store.load();
+      expect(stillRecovered).not.toBeNull();
+      expect(stillRecovered?.chats[0]?.messages[0]?.text).toBe("valuable history");
+    } finally {
+      vi.restoreAllMocks();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
