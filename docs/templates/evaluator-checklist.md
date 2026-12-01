@@ -39,3 +39,10 @@
 - [ ] Executed `npm run check:all`, `npm run build`, `npm test`, and E2E acceptance suite against the exact head commit.
 - [ ] Verified Windows CI `Verify` workflow run ID and conclusion for the exact PR head SHA.
 - [ ] Recorded exact commands, results, tested commit SHA, skills actually used, and any remaining limitations or blockers in the PR description.
+
+## 8. Devin Review Gate (Mandatory for Stage Completion)
+- [ ] `Devin Review` check completed with `pass` on the **exact latest PR HEAD SHA** (not an earlier commit).
+- [ ] Audited every Devin Review thread (`🔴` bug, `🟡` warning, `🔍` analysis) directly against HEAD code; zero open bugs and zero unaddressed valid analysis findings remain.
+- [ ] Any Devin Autoapprover escalation is explicitly verified against code and signed off by the project owner.
+- [ ] Stage is NOT marked `DONE` until both Windows CI (`Verify`) and `Devin Review` clear the final HEAD commit and the PR is merged into `main`.
+

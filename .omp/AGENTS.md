@@ -21,6 +21,7 @@ Before work, name the relevant skill in the assignment and read its exact `skill
 | Design or review chat, folder, editor, diff, or preview UI | `omp-ui-design-review`; `accessibility` when changing keyboard, focus, or screen-reader behavior |
 | Ship a user-visible feature or extend PR regression checks | `omp-feature-regression-gate`; `tdd` when adding a behavior regression test first |
 | Run pre-PR independent adversarial verification | `verification-before-completion` alongside [`docs/templates/evaluator-checklist.md`](../docs/templates/evaluator-checklist.md) |
+| Verify Devin Review clearance & stage-done gate | `omp-ci-gate-verify` + `github` (verify `Devin Review` check + GraphQL review threads on exact PR HEAD) |
 | Diagnose an unclear failure or a failed GitHub check | `omp-repro-debugging` for local reproduction; `omp-ci-gate-verify` for evidence from the exact GitHub run |
 | Make a completion claim or hand off a branch | `verification-before-completion`; `omp-git-handoff` for commit scope and integration |
 
@@ -34,13 +35,21 @@ Guardrails live in deterministic runtime sensors, never only in prose:
 - Pinned OMP release/SHA parity, `DesktopBridgeApi` ↔ `preload.ts` parity, IPC handler parity, and local documentation links (`DOC-01`–`DOC-04`) are enforced automatically by [`scripts/check-docs-sync.mjs`](../scripts/check-docs-sync.mjs).
 - Whenever a review or CI bug class recurs, add or tighten a deterministic sensor/test so the harness prevents the class permanently.
 
+## Mandatory Devin Review stage-done gate
+
+A PR or roadmap stage is **NEVER complete (`DONE`)** based on local tests or self-review alone. Before any agent claims completion of a PR or marks a roadmap stage done, ALL of the following must hold on the **exact latest PR HEAD SHA**:
+1. Local checks (`npm run check:all`, `npm run build`, `npm test`) passed.
+2. Remote Windows CI (`Verify` on `windows-2022`) passed on the exact PR HEAD SHA.
+3. **Devin Review** completed analysis on the exact PR HEAD SHA with `pass` status, **zero open bugs (`🔴` / `🟡`)**, and **zero unaddressed valid `🔍` analysis findings** (any valid finding must be fixed with a regression test and re-checked by Devin).
+4. Any Devin Autoapprover escalation is explicitly audited against actual code and signed off by the project owner before merging.
+
 ## Agent workflow
 
 1. **Plan & claim:** Start from a named commit on `main`. Consult [`docs/roadmap.md`](../docs/roadmap.md) and draft a [sprint contract](../docs/templates/sprint-contract.md) agreeing on scope, frozen contracts, expected vs preserved behavior, and exact `ACC-xx` checks before editing code. Check the primary checkout's existing local `.omp/STATUS.md`, if present, and record owner, worktree, branch, base SHA, literal `Write` paths, and `Shared` dependencies. Treat Windows paths case-insensitively. Stop for an overlapping or ambiguous claim. The coordinator tracks live progress with `project_roadmap` in the dedicated worktree, not in a second progress file.
 2. **Isolate checkout:** Use one branch and one linked checkout under the repository's ignored `.worktrees/` directory per implementation task. Verify the path is ignored and unused before creating it. Always launch `omp` from the worktree root—not a subdirectory—because OMP loads `<cwd>/.omp/config.yml` without walking ancestor directories. Never implement in `main` unless the project owner explicitly authorizes it. Pass the assignment, sprint contract, checkout path, and these rules to any delegated agent. A Git checkout does not restrict OS permissions.
 3. **Freeze contracts first:** The integrator owns shared contracts, ADRs, harness sensors, and root build files. Agents do not change them without a separate handoff. Do not start a dependent assignment from an unpublished contract. Keep changes and their focused check together under one owner.
 4. **Independent evaluation before handoff:** Compare committed, staged, unstaged, and untracked paths with the approved scope. Run `npm run check:all`, `npm run build`, `npm test`, and the task's exact behavior check in its worktree. Run a separate review pass against [`docs/templates/evaluator-checklist.md`](../docs/templates/evaluator-checklist.md) (Windows paths, WebContentsView isolation, Job Object/handle cleanup, cross-chat isolation, zero implicit upload) so the builder never grades its own work unchecked. For desktop UI, include evidence from the running Windows app / CI run, not only a build. Report base/head SHAs, changed paths, command and result, skills used, and blockers in the handoff/PR; keep `.omp/STATUS.md` as an ownership-only claim ledger.
-5. **Scoped commit & PR:** Commit only verified, owned changes. Push the task branch to the approved origin and open or update one PR against `main` for the project owner. A worker report is not acceptance. Do not push directly to `main`, merge, change repository rules, force-push, or deploy without separate user authorization.
+5. **Scoped commit, PR & Devin Review gate:** Commit only verified, owned changes. Push the task branch to the approved origin and open or update one PR against `main` for the project owner. Wait for both **Windows CI (`Verify`)** and **Devin Review** to finish on the exact PR HEAD SHA, resolve every valid Devin finding with regression tests, and only then present the PR for owner merge. A worker report is not acceptance. Do not push directly to `main`, merge, change repository rules, force-push, or deploy without separate user authorization.
 
 `task` subagents and `ompt` team workers are distinct. A team path reservation coordinates edits; it is not an OS sandbox or a Git worktree. Use the existing OMP approval flow. Do not write custom scripts to submit `/team` commands or approvals. See the root README and [`docs/roadmap.md`](../docs/roadmap.md) for dispatch and stage slices.
 

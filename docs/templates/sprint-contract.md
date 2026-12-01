@@ -49,8 +49,9 @@
 - **Targeted new regression / acceptance test(s):**
   - `<exact unit test file & test case name>`
   - `<exact ACC-xx / Playwright E2E scenario>`
-- **Windows runtime check:**
+- **Windows runtime & Devin Review stage-done gate:**
   - `.\scripts\check-harness.ps1`
   - `.\scripts\probe-omp-rpc.ps1` (when touching OMP runtime/adapter)
   - `npm run test:e2e` (or `xvfb-run -a npm run test:e2e` on Linux VM + Windows CI `Verify` evidence)
+  - **Devin Review gate (mandatory):** `Devin Review` passes on the exact PR HEAD SHA with zero open bugs (`🔴`/`🟡`) and zero unaddressed valid `🔍` findings before this slice/stage can be considered `DONE`.
 - **Rollback note:** `<how to revert cleanly if an unexpected regression surfaces>`

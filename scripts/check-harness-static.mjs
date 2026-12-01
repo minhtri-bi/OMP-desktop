@@ -168,6 +168,26 @@ function main() {
     }
   }
 
+  // 5. Verify mandatory Devin Review stage-done gate stays codified in AGENTS.md & evaluator checklist
+  const agentsMdPath = path.join(root, ".omp/AGENTS.md");
+  const evalChecklistPath = path.join(root, "docs/templates/evaluator-checklist.md");
+  if (fs.existsSync(agentsMdPath)) {
+    const agentsMd = fs.readFileSync(agentsMdPath, "utf8");
+    if (!/devin review/i.test(agentsMd)) {
+      errors.push(
+        `[HARNESS-05] .omp/AGENTS.md must enforce the mandatory Devin Review stage-done gate. Fix: keep the Devin Review completion requirement in .omp/AGENTS.md.`,
+      );
+    }
+  }
+  if (fs.existsSync(evalChecklistPath)) {
+    const checklist = fs.readFileSync(evalChecklistPath, "utf8");
+    if (!/devin review/i.test(checklist)) {
+      errors.push(
+        `[HARNESS-05] docs/templates/evaluator-checklist.md must include the Devin Review completion gate section. Fix: keep Section 8 (Devin Review Gate) in evaluator-checklist.md.`,
+      );
+    }
+  }
+
   if (errors.length > 0) {
     console.error(`Harness static check failed (${errors.length} issue${errors.length === 1 ? "" : "s"}):`);
     for (const err of errors) {
@@ -176,7 +196,7 @@ function main() {
     process.exit(1);
   }
 
-  console.log("Harness static check passed (config, required files, .gitignore, tracked cleanliness).");
+  console.log("Harness static check passed (config, required files, .gitignore, tracked cleanliness, Devin gate).");
 }
 
 main();

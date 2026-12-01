@@ -8,5 +8,5 @@
 
 ## Independent evaluator & review notes
 
-<!-- Confirm completion of `docs/templates/evaluator-checklist.md` (Windows paths, WebContentsView isolation, Win32 lifecycle/handles, cross-chat state, zero implicit upload). List skills used (including `agent-reach` if consulted for upstream research), affected contracts/ADRs, rollback notes, and any owner decision required. If you used Graphify, give the scoped finding, not the generated graph. -->
+<!-- Confirm completion of `docs/templates/evaluator-checklist.md` (Windows paths, WebContentsView isolation, Win32 lifecycle/handles, cross-chat state, zero implicit upload) AND confirm `Devin Review` cleared the exact PR HEAD SHA with zero open bugs / unaddressed valid findings before marking the stage DONE. List skills used (including `agent-reach` if consulted for upstream research), affected contracts/ADRs, rollback notes, and any owner decision required. If you used Graphify, give the scoped finding, not the generated graph. -->
 

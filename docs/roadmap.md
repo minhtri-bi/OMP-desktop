@@ -3,6 +3,8 @@
 This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through PR #5 + open PR #6) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
+>
+> **Global Stage-Done Gate (Mandatory):** No stage (from Gate 0 through Stage 6) may be declared `DONE` until **both** Windows CI (`Verify` on `windows-2022`) **and** **`Devin Review`** pass on the **exact final PR HEAD commit** with zero open bugs (`🔴`/`🟡`), zero unaddressed valid `🔍` findings, and owner merge sign-off.
 
 ## North Star & Differentiator
 

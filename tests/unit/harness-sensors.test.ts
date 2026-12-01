@@ -158,17 +158,20 @@ describe("Harness v2 computational sensors", () => {
     expect(res.output).toContain("[DOC-04]");
   });
 
-  it("check-harness-static catches unsafe .omp/config.yml flags and missing harness files", () => {
+  it("check-harness-static catches unsafe .omp/config.yml flags, missing harness files, and removed Devin Review gate", () => {
     const dir = createTempRepo();
     writeFile(
       dir,
       ".omp/config.yml",
       `task:\n  isolation:\n    apply: true\n  speculativeLaunch: true\nworktree:\n  clone: true\n`,
     );
+    writeFile(dir, ".omp/AGENTS.md", `# Rules without review gate\n`);
+    writeFile(dir, "docs/templates/evaluator-checklist.md", `# Checklist without review gate\n`);
 
     const res = runSensor(SCRIPTS.harnessStatic, dir);
     expect(res.ok).toBe(false);
     expect(res.output).toContain("[HARNESS-01]");
     expect(res.output).toContain("[HARNESS-02]");
+    expect(res.output).toContain("[HARNESS-05]");
   });
 });
