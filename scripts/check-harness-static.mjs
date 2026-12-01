@@ -25,6 +25,7 @@ const REQUIRED_HARNESS_FILES = [
   "scripts/check-harness-static.mjs",
   "scripts/check-arch.mjs",
   "scripts/check-docs-sync.mjs",
+  "scripts/check-pr-gate.mjs",
   "scripts/probe-omp-rpc.ps1",
   ".github/pull_request_template.md",
   ".github/workflows/verify.yml",

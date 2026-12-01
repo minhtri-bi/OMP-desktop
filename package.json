@@ -8,6 +8,7 @@
     "check:harness-static": "node scripts/check-harness-static.mjs",
     "check:arch": "node scripts/check-arch.mjs",
     "check:docs": "node scripts/check-docs-sync.mjs",
+    "check:pr-gate": "node scripts/check-pr-gate.mjs",
     "check:all": "npm run check:harness-static && npm run check:arch && npm run check:docs && npm run typecheck",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",

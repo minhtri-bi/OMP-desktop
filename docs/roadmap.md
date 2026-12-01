@@ -1,10 +1,10 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through PR #5 + open PR #6) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #6) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
-> **Global Stage-Done Gate (Mandatory):** No stage (from Gate 0 through Stage 6) may be declared `DONE` until **both** Windows CI (`Verify` on `windows-2022`) **and** **`Devin Review`** pass on the **exact final PR HEAD commit** with zero open bugs (`🔴`/`🟡`), zero unaddressed valid `🔍` findings, and owner merge sign-off.
+> **Global Stage-Done Gate (Mandatory):** No stage (from Gate 0 through Stage 6) may be declared `DONE` until **both** Windows CI (`Verify` on `windows-2022`) **and** **`Devin Review`** pass on the **exact final PR HEAD commit** (`npm run check:pr-gate -- <PR#>`) with zero open bugs (`🔴`/`🟡`), zero unaddressed valid `🔍` findings, and owner merge sign-off.
 
 ## North Star & Differentiator
 
@@ -14,52 +14,41 @@ This roadmap is the version-controlled strategic plan for **OMP Desktop**, ancho
 
 ```mermaid
 flowchart LR
-    S0["Stages 0-1.5\nHarness, ADRs, Electron MVP,\nHardening (PR #1-#5) ✅"]
-    G0["Gate 0\nClose & Merge PR #6\n(Live OMP + Job Object) 🟡"]
-    S25["Stage 2.5\nHarness v2 Sensors &\nShell Modularization"]
+    S0["Stages 0-2\nHarness, ADRs, MVP,\nLive OMP (PR #1-#6) ✅"]
+    S25A["Stage 2.5A\nHarness v2.1 Sensors\n& Devin Gate ✅"]
+    S25B["Stage 2.5B\nShell Modularization\n(Next Active) 🔜"]
     S3["Stage 3\nWorkspace Dev Loop\n(Search, Editor, Diff, ConPTY)"]
     S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees"]
     S5["Stage 5\nVisible Browser Pro &\nNative Host Tools"]
     S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
 
-    S0 --> G0 --> S25 --> S3 --> S4 --> S5 --> S6
+    S0 --> S25A --> S25B --> S3 --> S4 --> S5 --> S6
 ```
 
 ---
 
 ## Completed Foundation (Shipped on `main`)
 
-| Stage | Merged PRs | Locked Outcomes |
+| Stage | Merged PRs / Commits | Locked Outcomes |
 | --- | --- | --- |
 | **Stage 0 — Harness Foundation** | PR #1, PR #2 | [`.omp/AGENTS.md`](../.omp/AGENTS.md), [`.omp/config.yml`](../.omp/config.yml), [`scripts/check-harness.ps1`](../scripts/check-harness.ps1), Windows `verify.yml` CI. |
 | **Stage 1 — Decisions & Frozen Contracts** | PR #3 | [`docs/decisions/omp-runtime.md`](decisions/omp-runtime.md), [`docs/decisions/browser-host.md`](decisions/browser-host.md), [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md), [`docs/contracts/omp-adapter.md`](contracts/omp-adapter.md), [`docs/contracts/file-reference-and-preview.md`](contracts/file-reference-and-preview.md), [`scripts/probe-omp-rpc.ps1`](../scripts/probe-omp-rpc.ps1), [`tests/fixtures/`](../tests/fixtures/README.md). |
 | **Stage 1.5 — Electron MVP & Hardening** | PR #4, PR #5 | Electron `WebContentsView` + isolated `omp-preview://` origin, PDF (`pdfjs-dist`), Source viewer (`#L-range`), Interactive HTML default-blocked network + per-tab toggle, Windows path resolver, reply link parser, Playwright Windows E2E (`ACC-01`–`ACC-08`). |
+| **Stage 2 (Gate 0) — Live OMP & Durability** | PR #6 (`f5d1acc`) | Live OMP streaming + Stop/Abort, declarative zero-`innerHTML` approval/dialog cards (`confirm`, `select`, `input`/`secret`, `ask`, `open_url`), `NO_CONFIGURED_MODEL` onboarding, atomic durable state persistence with corrupt-primary backup guard (`state-store.ts`), Win32 Job Object supervision (`win32-job.ts`), standalone `.git` sentinel, `set_ask_dialog` startup ordering + early `select` fallback, and real-runtime session resume probe. |
+| **Stage 2.5A — Harness v2.1 Sensors & Devin Gate** | `1747707`, `505e02d`, Harness v2.1 | Updated [`docs/design.md`](design.md), `docs/roadmap.md`, [`sprint-contract.md`](templates/sprint-contract.md), [`evaluator-checklist.md`](templates/evaluator-checklist.md), read-only `agent-reach` route, mandatory `Devin Review` stage-done gate (`HARNESS-05`), hardened computational sensors ([`check-harness-static.mjs`](../scripts/check-harness-static.mjs), [`check-arch.mjs`](../scripts/check-arch.mjs), [`check-docs-sync.mjs`](../scripts/check-docs-sync.mjs), [`check-pr-gate.mjs`](../scripts/check-pr-gate.mjs)), and unit test coverage. |
 
 ---
 
-## Active Gate & Upcoming Stages
+## Active & Upcoming Stages
 
-### Gate 0 — Land PR #6 (`work/stage2-live-omp`)
-- **Status:** Open PR #6 with green `windows-2022` `Verify` workflow.
-- **Scope:** Live OMP streaming + Stop/Abort, declarative zero-`innerHTML` approval/dialog cards (`confirm`, `select`, `input`/`secret`, `ask`, `open_url`), `NO_CONFIGURED_MODEL` onboarding card, atomic durable state persistence (`state-store.ts`), Win32 Job Object supervision (`win32-job.ts`), standalone `.git` sentinel, and real-runtime session resume probe.
-- **Exit gate:**
-  - Owner reviews and signs off on Win32 Job Object zero-orphan behavior.
-  - Track upstream `set_ask_dialog` startup ordering nuance (`session_start` processes `set_ask_dialog` while queuing `negotiate_protocol` — either polish before merge or land in Stage 4A).
-  - Merge PR #6 into `main` with all Windows CI checks green.
-
----
-
-### Stage 2.5 — Harness v2 Sensors & Modular Shell Refactor
-- **Why now:** Before adding Editor, Git Diff, and Terminal, large files (`src/renderer/app.ts`, `src/main/main.ts`, `src/main/omp-adapter.ts`) must be guarded by automated architecture/security sensors and split into cohesive modules (`<= 500` lines each).
-- **Slice 2.5A — Harness v2, Living Docs & Computational Sensors (Landed)**
-  - Updated [`docs/design.md`](design.md), added `docs/roadmap.md`, [`docs/templates/sprint-contract.md`](templates/sprint-contract.md), and [`docs/templates/evaluator-checklist.md`](templates/evaluator-checklist.md).
-  - Upgraded [`.omp/AGENTS.md`](../.omp/AGENTS.md) with read-only `agent-reach` research routing and the Pre-PR Independent Evaluator Gate.
-  - Added cross-platform computational sensors (`npm run check:all`): [`scripts/check-harness-static.mjs`](../scripts/check-harness-static.mjs), [`scripts/check-arch.mjs`](../scripts/check-arch.mjs), and [`scripts/check-docs-sync.mjs`](../scripts/check-docs-sync.mjs), verified by unit tests and wired into [`.github/workflows/verify.yml`](../.github/workflows/verify.yml).
-- **Slice 2.5B — Main & Renderer Modularization (`work/modularize-shell`)** *(after PR #6 merges)*
+### Stage 2.5B — Modular Shell Refactor & CSS Bundling *(Next Active Slice)*
+- **Why now:** Before adding Editor, Git Diff, and Terminal, large files (`src/renderer/app.ts` 1,470 lines, `src/main/main.ts` 1,036 lines, `src/main/omp-adapter.ts` 1,011 lines, `src/renderer/styles.css` 1,014 lines) must be split into cohesive modules (`<= 500` lines each) and CSS bundling added to [`scripts/build.mjs`](../scripts/build.mjs).
+- **Slice 2.5B (`work/modularize-shell`)**
   - Split `src/renderer/app.ts` into `src/renderer/state/*` and `src/renderer/views/*` (sidebar, explorer, chat-pane, tab-strip, source-viewer, breadcrumbs).
   - Split `src/main/main.ts` into `src/main/ipc/*` and `src/main/session-registry.ts`.
+  - Upgrade [`scripts/build.mjs`](../scripts/build.mjs) to bundle modular renderer stylesheets via `esbuild`.
   - Lower legacy file-size ratchet caps in [`scripts/check-arch.mjs`](../scripts/check-arch.mjs) down to `<= 500` lines per module.
-- **Exit gate:** Zero behavior regressions across unit tests + `ACC-01`–`ACC-08` + Stage 2 E2E; `npm run check:all` green.
+- **Exit gate:** Zero behavior regressions across unit tests + `ACC-01`–`ACC-08` + Stage 2 E2E; `npm run check:all` green; `npm run check:pr-gate -- <PR#>` green (Windows CI + Devin Review).
 
 ---
 

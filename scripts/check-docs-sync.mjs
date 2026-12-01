@@ -1,13 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const LINK_CHECK_DOCS = [
-  "README.md",
-  ".omp/AGENTS.md",
-  "docs/design.md",
-  "docs/roadmap.md",
-];
-
 function parseArgs(argv) {
   let root = process.cwd();
   for (let i = 0; i < argv.length; i += 1) {
@@ -106,6 +99,27 @@ function extractDesktopBridgeMethods(contractsText) {
   return methods;
 }
 
+function collectMarkdownDocs(root) {
+  const docs = [];
+  for (const rel of ["README.md", ".omp/AGENTS.md"]) {
+    if (fs.existsSync(path.join(root, rel))) docs.push(rel);
+  }
+  const docsDir = path.join(root, "docs");
+  if (fs.existsSync(docsDir)) {
+    function walk(dir) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.md$/i.test(entry.name)) {
+          docs.push(path.relative(root, full).replace(/\\/g, "/"));
+        }
+      }
+    }
+    walk(docsDir);
+  }
+  return docs;
+}
+
 function checkIpcAndContractParity(root, errors) {
   const contractsText = readIfExists(path.join(root, "src/shared/contracts.ts"));
   const preloadText = readIfExists(path.join(root, "src/preload/preload.ts"));
@@ -124,12 +138,24 @@ function checkIpcAndContractParity(root, errors) {
   }
 
   if (preloadText && mainText) {
+    const invokedChannels = new Set();
     for (const match of preloadText.matchAll(/ipcRenderer\.invoke\s*\(\s*["'](omp-desktop:[^"']+)["']/g)) {
       const channel = match[1];
+      invokedChannels.add(channel);
       const handleRe = new RegExp(`ipcMain\\.handle\\s*\\(\\s*["']${channel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']`);
       if (!handleRe.test(mainText)) {
         errors.push(
           `[DOC-03] Preload invokes IPC channel "${channel}", but no matching ipcMain.handle("${channel}", ...) exists under src/main/. Fix: register the handler in src/main/ or remove the dead invoke.`,
+        );
+      }
+    }
+
+    // Reverse check: every ipcMain.handle("omp-desktop:...") in src/main/ must be invoked by preload.ts
+    for (const match of mainText.matchAll(/ipcMain\.handle\s*\(\s*["'](omp-desktop:[^"']+)["']/g)) {
+      const channel = match[1];
+      if (!invokedChannels.has(channel)) {
+        errors.push(
+          `[DOC-03] Orphan ipcMain.handle("${channel}") registered in src/main/ without a matching ipcRenderer.invoke in src/preload/preload.ts. Fix: expose it via DesktopBridgeApi or remove the unused privileged IPC handler.`,
         );
       }
     }
@@ -154,17 +180,18 @@ function checkDesignAndLocalLinks(root, errors) {
     );
   }
 
-  for (const relDoc of LINK_CHECK_DOCS) {
+  for (const relDoc of collectMarkdownDocs(root)) {
     const fullDoc = path.join(root, relDoc);
     const content = readIfExists(fullDoc);
     if (!content) continue;
 
-    // Strip fenced code blocks before scanning markdown links
-    const withoutFences = content.replace(/```[\s\S]*?```/g, "");
-    for (const match of withoutFences.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)) {
+    // Strip fenced code blocks and inline code spans before scanning markdown links
+    const withoutCode = content.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]+`/g, "");
+    for (const match of withoutCode.matchAll(/\[[^\]]+\]\(([^)\s]+)\)/g)) {
       const target = match[1];
       if (
         target.startsWith("#") ||
+        target.startsWith("<") ||
         target.startsWith("http://") ||
         target.startsWith("https://") ||
         target.startsWith("mailto:") ||

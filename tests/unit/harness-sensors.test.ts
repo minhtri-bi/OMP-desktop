@@ -125,14 +125,55 @@ describe("Harness v2 computational sensors", () => {
     expect(res.output).toContain("[ARCH-02]");
   });
 
-  it("check-docs-sync catches OMP SHA mismatch, missing preload method, missing IPC handler, stale design text, and broken links", () => {
+  it("check-arch blocks bracketed innerHTML, setHTMLUnsafe, createContextualFragment, DOMParser, and WebContentsView/BrowserWindow violations in any src/main file", () => {
+    const dir = createTempRepo();
+    writeFile(
+      dir,
+      "src/renderer/sinks.ts",
+      [
+        `export function badSinks(el: HTMLElement, raw: string) {`,
+        `  el["innerHTML"] = raw;`,
+        `  (el as any).setHTMLUnsafe(raw);`,
+        `  document.createRange().createContextualFragment(raw);`,
+        `  new DOMParser().parseFromString(raw, "text/html");`,
+        `}`,
+      ].join("\n"),
+    );
+    writeFile(
+      dir,
+      "src/main/custom-view-factory.ts",
+      [
+        `export function makeViews() {`,
+        `  const v = new WebContentsView({ webPreferences: { preload: "leak.js", contextIsolation: true, nodeIntegration: false, webSecurity: true } });`,
+        `  const w = new BrowserWindow({ webPreferences: { contextIsolation: true, nodeIntegration: false, webSecurity: true } });`,
+        `  return [v, w];`,
+        `}`,
+      ].join("\n"),
+    );
+
+    const res = runSensor(SCRIPTS.arch, dir);
+    expect(res.ok).toBe(false);
+    expect(res.output).toContain('bracketed ["innerHTML"/"outerHTML"]');
+    expect(res.output).toContain("setHTMLUnsafe");
+    expect(res.output).toContain("createContextualFragment");
+    expect(res.output).toContain("DOMParser");
+    expect(res.output).toContain('configures a "preload" script inside WebContentsView');
+    expect(res.output).toContain('creates WebContentsView without explicit "sandbox: true"');
+    expect(res.output).toContain('creates BrowserWindow without explicit "sandbox: true"');
+  });
+
+  it("check-docs-sync catches OMP SHA mismatch, missing preload method, missing/orphan IPC handlers, stale design text, and broken links across docs/**/*.md", () => {
     const dir = createTempRepo();
     writeFile(
       dir,
       ".github/workflows/verify.yml",
       `url: https://github.com/can1357/oh-my-pi/releases/download/v19.9.9/omp-windows-x64.exe\n$expectedHash = '${"a".repeat(64)}'\n`,
     );
-    writeFile(dir, "docs/decisions/omp-runtime.md", `Pinned v19.1.1 with hash ${"b".repeat(64)}\n`);
+    writeFile(
+      dir,
+      "docs/decisions/omp-runtime.md",
+      `Pinned v19.1.1 with hash ${"b".repeat(64)}. Broken ADR ref: [missing](../contracts/missing.md).\n`,
+    );
     writeFile(
       dir,
       "src/shared/contracts.ts",
@@ -143,7 +184,11 @@ describe("Harness v2 computational sensors", () => {
       "src/preload/preload.ts",
       `const bridge = {\n  getBootstrap: () => ipcRenderer.invoke("omp-desktop:missing-handler"),\n};\n`,
     );
-    writeFile(dir, "src/main/main.ts", `// no ipcMain.handle registered\n`);
+    writeFile(
+      dir,
+      "src/main/main.ts",
+      `ipcMain.handle("omp-desktop:orphan-handler", () => null);\n`,
+    );
     writeFile(
       dir,
       "docs/design.md",
@@ -155,7 +200,9 @@ describe("Harness v2 computational sensors", () => {
     expect(res.output).toContain("[DOC-01]");
     expect(res.output).toContain("[DOC-02]");
     expect(res.output).toContain("[DOC-03]");
+    expect(res.output).toContain('Orphan ipcMain.handle("omp-desktop:orphan-handler")');
     expect(res.output).toContain("[DOC-04]");
+    expect(res.output).toContain("docs/decisions/omp-runtime.md");
   });
 
   it("check-harness-static catches unsafe .omp/config.yml flags, missing harness files, and removed Devin Review gate", () => {
@@ -173,5 +220,95 @@ describe("Harness v2 computational sensors", () => {
     expect(res.output).toContain("[HARNESS-01]");
     expect(res.output).toContain("[HARNESS-02]");
     expect(res.output).toContain("[HARNESS-05]");
+  });
+
+  it("check-pr-gate enforces Windows harness + Devin Review pass, blocks open bugs/analysis, and surfaces Autoapprover escalation", () => {
+    const dir = createTempRepo();
+    const prGateScript = path.join(REPO_ROOT, "scripts", "check-pr-gate.mjs");
+
+    const runPrGate = (fixtureObj: unknown, extraArgs: string[] = []) => {
+      const fixturePath = path.join(dir, `fixture-${Math.random().toString(16).slice(2)}.json`);
+      fs.writeFileSync(fixturePath, JSON.stringify(fixtureObj), "utf8");
+      try {
+        const stdout = execFileSync(
+          process.execPath,
+          [prGateScript, "--fixture", fixturePath, ...extraArgs],
+          { cwd: REPO_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+        );
+        return { ok: true, output: stdout };
+      } catch (err) {
+        const error = err as { stdout?: string; stderr?: string };
+        return { ok: false, output: `${error.stdout ?? ""}\n${error.stderr ?? ""}` };
+      }
+    };
+
+    // 1. Clean pass with Autoapprover escalation notice
+    const cleanRes = runPrGate({
+      number: 6,
+      headRefOid: "c5a7bd25c86a7c6d7f9a7761eb7378f980309183",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      checks: [
+        { name: "Windows harness", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "Devin Review", status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      reviews: [
+        {
+          author: "devin-ai-integration",
+          commitOid: "c5a7bd25c86a7c6d7f9a7761eb7378f980309183",
+          body: "**Autoapprover left this pull request for human review.** <!-- devin-autoapprover-escalation -->",
+        },
+      ],
+      unresolvedThreads: [],
+    });
+    expect(cleanRes.ok, cleanRes.output).toBe(true);
+    expect(cleanRes.output).toContain("[GATE-05]");
+
+    // 2. Blocked when Devin Review is still pending and an open bug exists
+    const blockedRes = runPrGate({
+      number: 7,
+      headRefOid: "1234567000000000000000000000000000000000",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      checks: [
+        { name: "Windows harness", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "Devin Review", status: "IN_PROGRESS", conclusion: "" },
+      ],
+      reviews: [],
+      unresolvedThreads: [
+        {
+          path: "src/main/state-store.ts",
+          line: 42,
+          author: "devin-ai-integration",
+          body: `<!-- devin-review-comment {"kind": "bug"} --> 🔴 **Critical bug**`,
+        },
+      ],
+    });
+    expect(blockedRes.ok).toBe(false);
+    expect(blockedRes.output).toContain("[GATE-02]");
+    expect(blockedRes.output).toContain("[GATE-03]");
+
+    // 3. Open analysis blocks by default, passes when explicitly acknowledged via --allow-open-analysis
+    const analysisSnapshot = {
+      number: 8,
+      headRefOid: "abcdef1000000000000000000000000000000000",
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "CLEAN",
+      checks: [
+        { name: "Windows harness", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "Devin Review", status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      reviews: [],
+      unresolvedThreads: [
+        {
+          path: "tests/unit/omp-adapter.test.ts",
+          line: 994,
+          author: "devin-ai-integration",
+          body: `<!-- devin-review-comment {"kind": "analysis"} --> 🔍 **Analysis note**`,
+        },
+      ],
+    };
+    expect(runPrGate(analysisSnapshot).ok).toBe(false);
+    expect(runPrGate(analysisSnapshot, ["--allow-open-analysis"]).ok).toBe(true);
   });
 });

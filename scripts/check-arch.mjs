@@ -232,7 +232,7 @@ function lineNumberAt(text, index) {
 function extractImportSpecifiers(code) {
   const specs = [];
   const patterns = [
-    /\b(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g,
+    /(?:^|[;\n])\s*(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/g,
     /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
     /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
   ];
@@ -314,7 +314,7 @@ function checkUntrustedDomAndEval(relPath, code, errors) {
     return;
   }
 
-  // Allow `.innerHTML = ""` or `.innerHTML = ''` clearing only; reject any non-empty or compound assignment.
+  // Allow `.innerHTML = ""` or `.innerHTML = ''` clearing only; reject any non-empty, bracketed, or HTML-parsing sink.
   const lines = code.split("\n");
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
@@ -330,6 +330,11 @@ function checkUntrustedDomAndEval(relPath, code, errors) {
       );
     }
 
+    if (/\[\s*["'](?:innerHTML|outerHTML)["']\s*\]\s*(?:\+?=)/.test(line)) {
+      errors.push(
+        `[ARCH-02] ${relPath}:${lineNo} writes to bracketed ["innerHTML"/"outerHTML"]. Fix: use declarative DOM APIs (createElement + textContent) instead.`,
+      );
+    }
     if (/\.outerHTML\s*(?:\+?=)/.test(line)) {
       errors.push(
         `[ARCH-02] ${relPath}:${lineNo} writes to ".outerHTML". Fix: replace DOM nodes declaratively via DOM APIs.`,
@@ -338,6 +343,21 @@ function checkUntrustedDomAndEval(relPath, code, errors) {
     if (/\.insertAdjacentHTML\s*\(/.test(line)) {
       errors.push(
         `[ARCH-02] ${relPath}:${lineNo} calls ".insertAdjacentHTML()". Fix: create elements safely with createElement() + textContent.`,
+      );
+    }
+    if (/\.setHTMLUnsafe\s*\(/.test(line)) {
+      errors.push(
+        `[ARCH-02] ${relPath}:${lineNo} calls ".setHTMLUnsafe()". Fix: construct DOM nodes declaratively with createElement() + textContent.`,
+      );
+    }
+    if (/\.createContextualFragment\s*\(/.test(line)) {
+      errors.push(
+        `[ARCH-02] ${relPath}:${lineNo} calls ".createContextualFragment()". Fix: avoid HTML fragment parsing in shell renderer; build nodes declaratively.`,
+      );
+    }
+    if (/\bnew\s+DOMParser\s*\(/.test(line) || /\.parseFromString\s*\(/.test(line)) {
+      errors.push(
+        `[ARCH-02] ${relPath}:${lineNo} invokes DOMParser/parseFromString in shell renderer. Fix: parse structured payloads in src/shared/ with an allowlist parser and render via createElement() + textContent.`,
       );
     }
     if (/\bdocument\.write(?:ln)?\s*\(/.test(line)) {
@@ -351,6 +371,21 @@ function checkUntrustedDomAndEval(relPath, code, errors) {
       );
     }
   }
+}
+
+function extractBalancedBlock(text, openBraceIndex) {
+  let depth = 0;
+  for (let i = openBraceIndex; i < text.length; i += 1) {
+    const ch = text[i];
+    if (ch === "{") depth += 1;
+    else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(openBraceIndex, i + 1);
+      }
+    }
+  }
+  return text.slice(openBraceIndex);
 }
 
 function checkElectronSecurityAndApproval(relPath, code, errors) {
@@ -374,20 +409,48 @@ function checkElectronSecurityAndApproval(relPath, code, errors) {
     }
   }
 
-  // Enforce preview-manager zero-preload and full-sandbox invariants
-  if (relPath === "src/main/preview-manager.ts") {
-    for (const required of [
-      /\bsandbox\s*:\s*true\b/,
-      /\bcontextIsolation\s*:\s*true\b/,
-      /\bnodeIntegration\s*:\s*false\b/,
-      /\bwebSecurity\s*:\s*true\b/,
-    ]) {
-      if (!required.test(code)) {
+  const requiredPrefs = [
+    { regex: /\bsandbox\s*:\s*true\b/, label: "sandbox: true" },
+    { regex: /\bcontextIsolation\s*:\s*true\b/, label: "contextIsolation: true" },
+    { regex: /\bnodeIntegration\s*:\s*false\b/, label: "nodeIntegration: false" },
+    { regex: /\bwebSecurity\s*:\s*true\b/, label: "webSecurity: true" },
+  ];
+
+  // Enforce zero-preload and full-sandbox invariants on EVERY `new WebContentsView(...)` across src/main/**
+  for (const match of code.matchAll(/\bnew\s+WebContentsView\s*\(\s*\{/g)) {
+    const startIdx = (match.index ?? 0) + match[0].length - 1;
+    const block = extractBalancedBlock(code, startIdx);
+    const line = lineNumberAt(code, match.index ?? 0);
+    for (const req of requiredPrefs) {
+      if (!req.regex.test(block)) {
         errors.push(
-          `[ARCH-03] ${relPath} is missing required isolated WebContentsView webPreferences guard (${required.source}). Fix: explicitly set sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true.`,
+          `[ARCH-03] ${relPath}:${line} creates WebContentsView without explicit "${req.label}". Fix: set sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true on every WebContentsView.`,
         );
       }
     }
+    if (/\bpreload\s*:/.test(block)) {
+      errors.push(
+        `[ARCH-03] ${relPath}:${line} configures a "preload" script inside WebContentsView. Fix: isolated preview/browser WebContentsViews MUST have zero preload scripts and zero desktop IPC bridges.`,
+      );
+    }
+  }
+
+  // Enforce full-sandbox invariants on EVERY `new BrowserWindow(...)` across src/main/**
+  for (const match of code.matchAll(/\bnew\s+BrowserWindow\s*\(\s*\{/g)) {
+    const startIdx = (match.index ?? 0) + match[0].length - 1;
+    const block = extractBalancedBlock(code, startIdx);
+    const line = lineNumberAt(code, match.index ?? 0);
+    for (const req of requiredPrefs) {
+      if (!req.regex.test(block)) {
+        errors.push(
+          `[ARCH-03] ${relPath}:${line} creates BrowserWindow without explicit "${req.label}". Fix: set sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true on every BrowserWindow.`,
+        );
+      }
+    }
+  }
+
+  // Keep file-level guard if preview-manager.ts exists (even for helper config objects)
+  if (relPath === "src/main/preview-manager.ts") {
     const preloadMatch = /\bpreload\s*:/.exec(code);
     if (preloadMatch) {
       const line = lineNumberAt(code, preloadMatch.index);

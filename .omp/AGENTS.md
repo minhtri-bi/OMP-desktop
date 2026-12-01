@@ -37,9 +37,9 @@ Guardrails live in deterministic runtime sensors, never only in prose:
 
 ## Mandatory Devin Review stage-done gate
 
-A PR or roadmap stage is **NEVER complete (`DONE`)** based on local tests or self-review alone. Before any agent claims completion of a PR or marks a roadmap stage done, ALL of the following must hold on the **exact latest PR HEAD SHA**:
+A PR or roadmap stage is **NEVER complete (`DONE`)** based on local tests or self-review alone. Before any agent claims completion of a PR or marks a roadmap stage done, run `npm run check:pr-gate -- <PR#>` and confirm ALL of the following hold on the **exact latest PR HEAD SHA**:
 1. Local checks (`npm run check:all`, `npm run build`, `npm test`) passed.
-2. Remote Windows CI (`Verify` on `windows-2022`) passed on the exact PR HEAD SHA.
+2. Remote Windows CI (`Verify` / `Windows harness` on `windows-2022`) passed on the exact PR HEAD SHA.
 3. **Devin Review** completed analysis on the exact PR HEAD SHA with `pass` status, **zero open bugs (`🔴` / `🟡`)**, and **zero unaddressed valid `🔍` analysis findings** (any valid finding must be fixed with a regression test and re-checked by Devin).
 4. Any Devin Autoapprover escalation is explicitly audited against actual code and signed off by the project owner before merging.
 
