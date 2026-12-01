@@ -1,6 +1,6 @@
 # OMP Desktop
 
-A Windows-first workspace for local folders, standalone chat, project chat, and an embedded browser. OMP is the runtime, not another feature to rebuild. See the [design mind map](docs/design.md) for scope and decision order. Accepted desktop host: **Electron (`WebContentsView` + isolated session partitions)** with default OMP `--approval-mode always-ask` and default-blocked external network on local interactive HTML previews.
+A Windows-first workspace for local folders, standalone chat, project chat, and an embedded browser. OMP is the runtime, not another feature to rebuild. See the [design mind map](docs/design.md) and [master roadmap](docs/roadmap.md) for architecture, current stage status, and delivery gates. Accepted desktop host: **Electron (`WebContentsView` + isolated session partitions)** with default OMP `--approval-mode always-ask` and default-blocked external network on local interactive HTML previews.
 
 ## Core interaction: open files from chat
 
@@ -12,9 +12,9 @@ Match the Antigravity interaction: clicking a filename chip or file link in chat
 
 ## Start working
 
-- Read [project rules](.omp/AGENTS.md) and the primary checkout's existing local `.omp/STATUS.md`, if present (see [`.omp/STATUS.md.example`](.omp/STATUS.md.example) for the ownership-only schema). That ledger records ownership only, not feature progress; never commit or copy it.
-- Assign one owner per task with this contract: `Goal | base SHA | branch and absolute worktree | literal write paths | read-only dependencies | primary skill | expected and preserved behavior | exact check`. Follow the [required skill routes](.omp/AGENTS.md#required-skill-routing). New paths need an updated claim before editing.
-- The integrator owns shared interfaces, root build files, and integration. Keep dependent tasks queued until their required contract lands on an agreed base.
+- Read [project rules](.omp/AGENTS.md), the [master roadmap](docs/roadmap.md), and the primary checkout's existing local `.omp/STATUS.md`, if present (see [`.omp/STATUS.md.example`](.omp/STATUS.md.example) for the ownership-only schema). That ledger records ownership only, not feature progress; never commit or copy it.
+- Before editing code, draft a [sprint contract](docs/templates/sprint-contract.md) and assign one owner per task with this contract: `Goal | base SHA | branch and absolute worktree | literal write paths | read-only dependencies | primary skill | expected and preserved behavior | exact check`. Follow the [required skill routes](.omp/AGENTS.md#required-skill-routing) (including read-only `agent-reach` for upstream/ecosystem research). New paths need an updated claim before editing.
+- The integrator owns shared interfaces, harness sensors, root build files, and integration. Keep dependent tasks queued until their required contract lands on an agreed base.
 
 From the primary checkout, put each linked worktree under the repository's ignored `.worktrees\` directory. Use an unused path, an explicit agreed base SHA, and a unique task branch, then launch `omp` from the worktree root (not a subdirectory, because OMP only reads `<cwd>/.omp/config.yml`):
 
@@ -42,7 +42,7 @@ The team launcher does not create Git worktrees. Use primary-checkout team worke
 
 ## Progress and code graph
 
-Open OMP in the designated coordinator worktree. Use `project_roadmap` to track milestones, dependencies, blockers, and observed checks; only the coordinator updates it. `/roadmap status` shows current progress, and `/roadmap view` opens or prints the path of the offline view. Start a roadmap in that checkout if none exists. The ignored `.omp/roadmap/` state is bound to its checkout path, so keep that worktree while the roadmap is active. Do not create a second board or commit its generated JSON/HTML.
+Open OMP in the designated coordinator worktree. Use `project_roadmap` to track milestones, dependencies, blockers, and observed checks; only the coordinator updates it. `/roadmap status` shows current progress, and `/roadmap view` opens or prints the path of the offline view. Start a roadmap in that checkout if none exists. The ignored `.omp/roadmap/` state is bound to its checkout path, so keep that worktree while the roadmap is active. Do not create a second board or commit its generated JSON/HTML. Keep strategic stage order and contract gates synchronized in [`docs/roadmap.md`](docs/roadmap.md).
 
 Use the existing Graphify integration for static code impact, not for judging task completion:
 
@@ -54,28 +54,37 @@ Keep private progress receipts and generated graphs local. The PR is the review 
 
 ## Decision records and shared contracts
 
-Accepted decisions and frozen shared contracts governing the Electron MVP:
+Accepted decisions, frozen shared contracts, and Harness v2 templates governing OMP Desktop:
 
-| Slice | Decision record | Shared contract / artifacts |
+| Slice | Decision record / Guide | Shared contract / artifacts |
 | --- | --- | --- |
 | OMP runtime | [`docs/decisions/omp-runtime.md`](docs/decisions/omp-runtime.md) | [`docs/contracts/omp-adapter.md`](docs/contracts/omp-adapter.md), [`scripts/probe-omp-rpc.ps1`](scripts/probe-omp-rpc.ps1) |
 | Desktop and browser host | [`docs/decisions/browser-host.md`](docs/decisions/browser-host.md) | [`docs/contracts/file-reference-and-preview.md`](docs/contracts/file-reference-and-preview.md) |
 | Folder and chat workflow | [`docs/decisions/workspace-ux.md`](docs/decisions/workspace-ux.md) | [`docs/contracts/file-reference-and-preview.md`](docs/contracts/file-reference-and-preview.md), [`tests/fixtures/`](tests/fixtures/README.md) |
+| Harness v2 & roadmap | [`docs/design.md`](docs/design.md), [`docs/roadmap.md`](docs/roadmap.md) | [`docs/templates/sprint-contract.md`](docs/templates/sprint-contract.md), [`docs/templates/evaluator-checklist.md`](docs/templates/evaluator-checklist.md), [`scripts/check-arch.mjs`](scripts/check-arch.mjs), [`scripts/check-docs-sync.mjs`](scripts/check-docs-sync.mjs) |
 
 The first integrated path opens a folder and displays files from its chat in the right-hand pane. Switching to standalone chat preserves each chat's own context. Both use the same OMP adapter.
 
 ## Verification and delivery
 
-Run the same harness, RPC probe, build, unit, and Electron acceptance checks as CI from PowerShell with `omp`, Node.js 22, and Git on `PATH`:
+Run the same harness, RPC probe, architecture/doc sensors, build, unit, and Electron acceptance checks as CI from PowerShell with `omp`, Node.js 22, and Git on `PATH`:
 
 ```powershell
 .\scripts\check-harness.ps1
 .\scripts\probe-omp-rpc.ps1
 npm ci
-npm run typecheck
+npm run check:all
 npm run build
 npm test
 npm run test:e2e
+```
+
+On non-Windows or remote environments without `pwsh`/`omp`, run the fast inner-loop sensor suite before handoff:
+
+```bash
+npm run check:all
+npm run build
+npm test
 ```
 
 To launch the desktop app locally on Windows:
@@ -84,10 +93,11 @@ To launch the desktop app locally on Windows:
 npm start
 ```
 
-The [Verify workflow](.github/workflows/verify.yml) runs on Windows (`windows-2022`) for PRs targeting `main` and pushes to `main`. It verifies the SHA-256 of the pinned OMP release, checks project/effective OMP task and worktree settings, checks `.gitignore` and tracked-file cleanliness, runs the zero-cost OMP RPC protocol probe (`--mode rpc` and `--mode rpc-ui`), and runs the Windows Electron typecheck, build, unit tests, and Playwright E2E acceptance suite (`ACC-01`–`ACC-08`) against isolated fixtures in [`tests/fixtures/`](tests/fixtures/README.md). It does not send any paid LLM prompts.
+The [Verify workflow](.github/workflows/verify.yml) runs on Windows (`windows-2022`) for PRs targeting `main` and pushes to `main`. It verifies the SHA-256 of the pinned OMP release, checks project/effective OMP task and worktree settings, checks `.gitignore` and tracked-file cleanliness, runs the zero-cost OMP RPC protocol probe (`--mode rpc` and `--mode rpc-ui`), runs the Harness v2 computational sensors (`check:harness-static`, `check:arch`, `check:docs`), and runs the Windows Electron typecheck, build, unit tests, and Playwright E2E acceptance suite (`ACC-01`–`ACC-08`) against isolated fixtures in [`tests/fixtures/`](tests/fixtures/README.md). It does not send any paid LLM prompts.
 
-For every feature, name the new behavior and the existing behavior that must remain intact. Add the smallest deterministic check that protects each affected path, and separately confirm native UI behavior in the running Windows app.
+For every feature, name the new behavior and the existing behavior that must remain intact. Add the smallest deterministic check that protects each affected path, complete an independent review pass with [`docs/templates/evaluator-checklist.md`](docs/templates/evaluator-checklist.md), and separately confirm native UI behavior in the running Windows app.
 
 After the local check, commit owned changes with OMP's selective commit tool (or scoped `git add <owned-paths> && git commit` when local OMP extensions are unavailable). Push the task branch to the approved `origin`, then open or update one PR targeting `main` with the [review template](.github/pull_request_template.md). The project owner reviews and merges. If `origin/main` does not exist, ask the owner to authorize its initial seed; do not push the task branch first and accidentally set it as the default.
 
 Missing, skipped, or failed required checks are not a pass. Report the exact commands, results, and tested commit. [GitHub check triage](.omp/AGENTS.md#required-skill-routing) verifies the remote run separately from local checks. The workflow does not enforce a GitHub ruleset by itself. Packaging, signing, publishing, and deployment are not configured and require separate approval.
+
