@@ -1,11 +1,12 @@
-## Change and scope
+## Sprint contract & scope
 
-<!-- Describe the user-visible outcome, owned paths, and behavior that must remain unchanged. -->
+<!-- Stage/Slice (from docs/roadmap.md), base/head SHAs, user-visible or runtime outcome, owned Write paths, and existing behavior that must remain unchanged. -->
 
-## Verification
+## Harness & verification
 
-<!-- List each command or Windows UI journey actually run, its outcome, and any checks not run. CI evidence must match this PR's head. Do not include credentials, private paths, or raw session data. -->
+<!-- List exact commands run (`npm run check:all`, `npm run build`, `npm test`, `npm run test:e2e`, Windows `check-harness.ps1` / `probe-omp-rpc.ps1`), outcomes, tested commit SHA, and any checks not run. CI evidence must match this PR's head. Do not include credentials, private paths, or raw session data. -->
 
-## Review notes
+## Independent evaluator & review notes
 
-<!-- List skills used, affected contracts, migration or rollback concerns, and any decision the owner needs to review. If you used Graphify, give the scoped finding, not the generated graph. -->
+<!-- Confirm completion of `docs/templates/evaluator-checklist.md` (Windows paths, WebContentsView isolation, Win32 lifecycle/handles, cross-chat state, zero implicit upload) AND confirm `Devin Review` cleared the exact PR HEAD SHA with zero open bugs / unaddressed valid findings before marking the stage DONE. List skills used (including `agent-reach` if consulted for upstream research), affected contracts/ADRs, rollback notes, and any owner decision required. If you used Graphify, give the scoped finding, not the generated graph. -->
+

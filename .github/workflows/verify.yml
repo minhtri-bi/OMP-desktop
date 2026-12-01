@@ -56,6 +56,12 @@ jobs:
             node node_modules/electron/install.js
             if ($LASTEXITCODE -ne 0) { throw "Electron binary install failed with exit code $LASTEXITCODE." }
           }
+          npm run check:harness-static
+          if ($LASTEXITCODE -ne 0) { throw "static harness check failed with exit code $LASTEXITCODE." }
+          npm run check:arch
+          if ($LASTEXITCODE -ne 0) { throw "architecture fitness check failed with exit code $LASTEXITCODE." }
+          npm run check:docs
+          if ($LASTEXITCODE -ne 0) { throw "docs/contract sync check failed with exit code $LASTEXITCODE." }
           npm run typecheck
           if ($LASTEXITCODE -ne 0) { throw "typecheck failed with exit code $LASTEXITCODE." }
           npm run build
