@@ -423,7 +423,7 @@ async function boot(): Promise<void> {
   await ctx.renderGitRail();
 
   void api.discoverOmpCli().then((discovery) => {
-    if (!bootstrap.diagnostics.ompVersion) {
+    if (!bootstrap.diagnostics.ompVersion || discovery.runtimeKind === "lgbt") {
       updateRuntimeBadgeFromDiscovery(ctx, discovery);
     }
   });

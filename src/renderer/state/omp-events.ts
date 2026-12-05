@@ -28,7 +28,8 @@ export function handleIncomingOmpEvent(
   if (event.type === "ready") {
     state.unconfiguredModelChatIds.delete(chatId);
     if (els.runtimeBadgeEl) {
-      els.runtimeBadgeEl.textContent = `OMP v${event.metadata.ompVersion} · RPC v2 · always-ask`;
+      const prefix = els.runtimeBadgeEl.dataset.runtimeKind === "lgbt" ? "LGBT · " : "";
+      els.runtimeBadgeEl.textContent = `${prefix}OMP v${event.metadata.ompVersion} · RPC v2 · always-ask`;
     }
     if (chatId === state.activeChatId) {
       ctx.renderOnboardingSlot();
