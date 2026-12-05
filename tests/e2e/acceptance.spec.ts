@@ -319,6 +319,102 @@ test("ACC-01..ACC-08: real click-to-preview journey, project switching, standalo
   expect(diagnostics.attachmentUploadCount).toBe(0);
 });
 
+test("Slice 3A: Cross-project folder-link popover, Quick File Search (Ctrl+P) with WebContentsView airspace, and live File Watcher refresh/reload", async () => {
+  // 1. Cross-project folder-link popover: Workspace B stays visible in sidebar while browsing Workspace A's docs/
+  await expect(page.getByTestId("explorer-heading")).toHaveText("Explorer · workspace-b");
+  await expect(page.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-a");
+
+  await page.getByTestId("chat-link-link-folder-docs").click();
+  await expect(page.getByTestId("scoped-folder-modal")).toBeVisible();
+  await expect(page.getByTestId("scoped-folder-title")).toHaveText("workspace-a / docs");
+  await expect(page.getByTestId("explorer-heading")).toHaveText("Explorer · workspace-b");
+
+  await page.getByTestId("scoped-folder-entry-docs/sample.pdf").click();
+  await expect(page.getByTestId("scoped-folder-modal")).toBeHidden();
+  await expect(page.getByTestId("pdf-viewer")).toBeVisible();
+  await expect(page.getByTestId("explorer-heading")).toHaveText("Explorer · workspace-b");
+
+  // Explicit "Switch Explorer to workspace-a" switches sidebar & reveals docs/
+  await page.getByTestId("chat-link-link-folder-docs").click();
+  await expect(page.getByTestId("scoped-folder-modal")).toBeVisible();
+  await page.getByTestId("scoped-folder-switch-workspace-btn").click();
+  await expect(page.getByTestId("scoped-folder-modal")).toBeHidden();
+  await expect(page.getByTestId("explorer-heading")).toHaveText("Explorer · workspace-a");
+
+  // 2. Quick File Search (Ctrl+P) over active isolated HTML preview (WebContentsView airspace)
+  await page.getByTestId("chat-link-link-html").click();
+  await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+
+  await page.keyboard.press("Control+p");
+  await expect(page.getByTestId("quick-search-modal")).toBeVisible();
+  await expect(page.getByTestId("quick-search-scope")).toHaveText("Workspace: workspace-a");
+
+  const viewHiddenDuringSearch = await electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const children = (win?.contentView.children ?? []) as Array<{
+      webContents?: Electron.WebContents;
+      getVisible?: () => boolean;
+    }>;
+    const previewView = children.find((c) => c.webContents?.getURL().startsWith("omp-preview://"));
+    return previewView?.getVisible?.() ?? true;
+  });
+  expect(viewHiddenDuringSearch).toBe(false);
+
+  // Escaping symlink/junction targets never appear in Quick File Search
+  await page.getByTestId("quick-search-input").fill("escaped");
+  await expect(page.getByTestId("quick-search-empty")).toBeVisible();
+
+  // Escape closes Quick File Search and restores the isolated HTML WebContentsView
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("quick-search-modal")).toBeHidden();
+  await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+  const viewRestoredAfterEsc = await electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const children = (win?.contentView.children ?? []) as Array<{
+      webContents?: Electron.WebContents;
+      getVisible?: () => boolean;
+      getBounds?: () => { width: number; height: number };
+    }>;
+    const previewView = children.find((c) => c.webContents?.getURL().startsWith("omp-preview://"));
+    return {
+      visible: previewView?.getVisible?.() ?? false,
+      width: previewView?.getBounds?.().width ?? 0,
+    };
+  });
+  expect(viewRestoredAfterEsc.visible).toBe(true);
+  expect(viewRestoredAfterEsc.width).toBeGreaterThan(100);
+
+  // Ctrl+P -> type "hello.ts" -> Enter opens src/hello.ts in Source Viewer
+  await page.keyboard.press("Control+p");
+  await expect(page.getByTestId("quick-search-modal")).toBeVisible();
+  await page.getByTestId("quick-search-input").fill("hello.ts");
+  await expect(page.getByTestId("quick-search-item-src/hello.ts")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("quick-search-modal")).toBeHidden();
+  await expect(page.getByTestId("source-viewer")).toBeVisible();
+  await expect(page.getByTestId("source-viewer")).toContainText("WORKSPACE_A_HELLO_TS");
+
+  // 3. Live File Watcher: new file appears in Explorer and external edit triggers Source Reload
+  const wsA = path.join(fixtureCopyRoot, "workspace-a");
+  fs.writeFileSync(
+    path.join(wsA, "src", "watched-new.ts"),
+    "export const WATCHED_NEW_FILE = true;\n",
+    "utf8",
+  );
+  await expect(page.getByTestId("tree-entry-src/watched-new.ts")).toBeVisible({ timeout: 5_000 });
+
+  fs.appendFileSync(path.join(wsA, "src", "hello.ts"), "\n// EXTERNAL_WATCHER_MARKER\n", "utf8");
+  await expect(page.getByTestId("source-external-change-badge")).toBeVisible({ timeout: 5_000 });
+  await page.getByTestId("source-reload-btn").click();
+  await expect(page.getByTestId("source-viewer")).toContainText("EXTERNAL_WATCHER_MARKER");
+  await expect(page.getByTestId("source-external-change-badge")).toBeHidden();
+
+  // ACC-08 preserved: search, watch, and folder popover emit zero OMP prompts or uploads
+  const diagnostics = await page.evaluate(() => window.ompDesktop.getDiagnostics());
+  expect(diagnostics.promptRequestCount).toBe(0);
+  expect(diagnostics.attachmentUploadCount).toBe(0);
+});
+
 test("Open Folder creates a bound project chat and displays OMP replies via onOmpEvent", async () => {
   const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-omp-"));
   const openedFolder = path.join(stubDir, "opened-project");

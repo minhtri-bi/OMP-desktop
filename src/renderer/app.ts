@@ -6,6 +6,7 @@ import {
   queryShellElements,
   type ShellContext,
 } from "./state/shell-state";
+import { handleWorkspaceFsChanged } from "./state/workspace-events";
 import { hideSiblingPopover, renderBreadcrumbs } from "./views/breadcrumbs";
 import {
   clearError,
@@ -22,9 +23,15 @@ import {
   closeTab,
   openBrowserTab,
   openFileReference,
+  reloadSourceTab,
   syncActiveIsolatedViewBounds,
 } from "./views/preview-pane";
 import { renderToolbar } from "./views/preview-toolbar";
+import { closeQuickSearch, openQuickSearch } from "./views/quick-search";
+import {
+  closeScopedFolderPopover,
+  openScopedFolderPopover,
+} from "./views/scoped-folder-popover";
 import { renderChatList, renderWorkspaces } from "./views/sidebar";
 import { renderTabStrip } from "./views/tab-strip";
 
@@ -57,6 +64,12 @@ const ctx: ShellContext = {
   activateTab: (tabKey) => activateTab(ctx, tabKey),
   closeTab: (tabKey) => closeTab(ctx, tabKey),
   syncActiveIsolatedViewBounds: () => syncActiveIsolatedViewBounds(ctx),
+  openQuickSearch: () => openQuickSearch(ctx),
+  closeQuickSearch: (options) => closeQuickSearch(ctx, options),
+  openScopedFolderPopover: (owningBinding, relativeDir) =>
+    openScopedFolderPopover(ctx, owningBinding, relativeDir),
+  closeScopedFolderPopover: (options) => closeScopedFolderPopover(ctx, options),
+  reloadSourceTab: (tabKey) => reloadSourceTab(ctx, tabKey),
 };
 
 function flushPendingDraftSync(): void {
@@ -75,6 +88,17 @@ function flushPendingDraftSync(): void {
 }
 
 els.dismissErrorBtn.addEventListener("click", () => ctx.clearError());
+
+els.quickSearchBtn.addEventListener("click", () => {
+  void ctx.openQuickSearch();
+});
+
+window.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "p") {
+    ev.preventDefault();
+    void ctx.openQuickSearch();
+  }
+});
 
 els.openFolderBtn.addEventListener("click", async () => {
   const current = getActiveChat(state);
@@ -243,6 +267,9 @@ async function boot(): Promise<void> {
   });
   api.onOmpEvent((payload) => {
     handleIncomingOmpEvent(ctx, payload);
+  });
+  api.onWorkspaceFsChanged((event) => {
+    handleWorkspaceFsChanged(ctx, event);
   });
 
   const bootstrap = await api.getBootstrap();

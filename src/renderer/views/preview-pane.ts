@@ -21,17 +21,40 @@ export function getIsolatedHostBounds(ctx: ShellContext): {
   };
 }
 
+function hasVisibleShellOverlay(ctx: ShellContext): boolean {
+  return (
+    !ctx.els.breadcrumbSiblingsEl.classList.contains("hidden") ||
+    !ctx.els.quickSearchModalEl.classList.contains("hidden") ||
+    !ctx.els.scopedFolderModalEl.classList.contains("hidden")
+  );
+}
+
 export async function syncActiveIsolatedViewBounds(ctx: ShellContext): Promise<void> {
   const tab = getActiveTab(ctx.state);
   if (!tab || (tab.kind !== "html-isolated-browser" && tab.kind !== "browser")) {
     return;
   }
-  if (!ctx.els.breadcrumbSiblingsEl.classList.contains("hidden")) {
+  if (hasVisibleShellOverlay(ctx)) {
     await ctx.api.hideIsolatedViews();
     return;
   }
   const bounds = getIsolatedHostBounds(ctx);
   await ctx.api.setIsolatedViewBounds(tab.tabKey, bounds);
+}
+
+function expandAllAncestors(
+  expandedDirsByWorkspace: Map<string, Set<string>>,
+  workspaceId: string,
+  relativeDir: string,
+): void {
+  const expanded = expandedDirsByWorkspace.get(workspaceId) ?? new Set<string>();
+  const parts = relativeDir.split("/").filter(Boolean);
+  let cur = "";
+  for (const part of parts) {
+    cur = cur ? `${cur}/${part}` : part;
+    expanded.add(cur);
+  }
+  expandedDirsByWorkspace.set(workspaceId, expanded);
 }
 
 export async function openFileReference(
@@ -51,13 +74,22 @@ export async function openFileReference(
   const descriptor = resolved.descriptor;
   if (descriptor.viewerKind === "folder-explorer") {
     if (params.owningBinding.kind === "project") {
-      state.activeWorkspaceId = params.owningBinding.workspaceId;
-      const expanded =
-        state.expandedDirsByWorkspace.get(params.owningBinding.workspaceId) ?? new Set<string>();
-      expanded.add(descriptor.displayPath);
-      state.expandedDirsByWorkspace.set(params.owningBinding.workspaceId, expanded);
-      ctx.renderWorkspaces();
-      await ctx.renderFileTree();
+      const lastCrumb = descriptor.breadcrumbs[descriptor.breadcrumbs.length - 1];
+      const targetRelativeDir = lastCrumb?.browsableRelativePath ?? "";
+      if (params.owningBinding.workspaceId === state.activeWorkspaceId) {
+        expandAllAncestors(
+          state.expandedDirsByWorkspace,
+          params.owningBinding.workspaceId,
+          targetRelativeDir,
+        );
+        state.revealedTreePath = targetRelativeDir || null;
+        ctx.renderWorkspaces();
+        await ctx.renderFileTree();
+      } else {
+        // Cross-project folder link: keep the visible sidebar workspace untouched and open a
+        // scoped folder popover for the message's owning workspace.
+        await ctx.openScopedFolderPopover(params.owningBinding, targetRelativeDir);
+      }
     }
     return;
   }
@@ -84,6 +116,7 @@ export async function openFileReference(
 
   if (descriptor.viewerKind === "source") {
     newTab.sourceData = await api.readSourceFile(descriptor.canonicalPath, params.owningBinding);
+    newTab.externallyModified = false;
   } else if (descriptor.viewerKind === "pdf") {
     newTab.pdfBytes = await api.readPdfBytes(descriptor.canonicalPath, params.owningBinding);
     newTab.pdfPage = 1;
@@ -95,6 +128,30 @@ export async function openFileReference(
 
   state.openTabs.push(newTab);
   await ctx.activateTab(newTab.tabKey);
+}
+
+export async function reloadSourceTab(ctx: ShellContext, tabKey: string): Promise<void> {
+  const { state, api } = ctx;
+  const tab = state.openTabs.find((t) => t.tabKey === tabKey);
+  if (!tab || tab.kind !== "source" || !tab.descriptor || !tab.owningBinding) {
+    return;
+  }
+
+  try {
+    tab.sourceData = await api.readSourceFile(tab.descriptor.canonicalPath, tab.owningBinding);
+    tab.externallyModified = false;
+    ctx.clearError();
+    ctx.renderTabStrip();
+    if (state.activeTabKey === tab.tabKey) {
+      renderSourceContent(ctx, tab);
+      ctx.renderToolbar(tab);
+    }
+  } catch (err) {
+    ctx.showError(
+      "MISSING_FILE",
+      `Could not reload "${tab.title}": ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 export async function openBrowserTab(ctx: ShellContext, initialUrl = "about:blank"): Promise<void> {

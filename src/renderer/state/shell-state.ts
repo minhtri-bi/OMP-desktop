@@ -24,6 +24,7 @@ export interface OpenTab {
   descriptor?: ResolvedPreviewDescriptor;
   owningBinding?: ChatWorkspaceBinding;
   sourceData?: SourceFileContent;
+  externallyModified?: boolean;
   pdfBytes?: Uint8Array;
   pdfPage?: number;
   pdfTotalPages?: number;
@@ -63,8 +64,11 @@ export interface ShellElements {
   pdfViewerEl: HTMLElement;
   pdfCanvasEl: HTMLCanvasElement;
   isolatedViewHostEl: HTMLElement;
+  quickSearchBtn: HTMLElement;
   openFolderBtn: HTMLElement;
   newBrowserTabBtn: HTMLElement;
+  quickSearchModalEl: HTMLElement;
+  scopedFolderModalEl: HTMLElement;
   runtimeBadgeEl: HTMLElement | null;
 }
 
@@ -77,6 +81,7 @@ export interface ShellState {
   activeTabKey: string | null;
   browserTabCounter: number;
   expandedDirsByWorkspace: Map<string, Set<string>>;
+  revealedTreePath: string | null;
   turnActiveChats: Set<string>;
   streamingTextByChatId: Map<string, string>;
   pendingDialogsByChatId: Map<string, OmpDialogRequest[]>;
@@ -120,6 +125,14 @@ export interface ShellContext {
   activateTab: (tabKey: string | null) => Promise<void>;
   closeTab: (tabKey: string) => Promise<void>;
   syncActiveIsolatedViewBounds: () => Promise<void>;
+  openQuickSearch: () => Promise<void>;
+  closeQuickSearch: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
+  openScopedFolderPopover: (
+    owningBinding: Extract<ChatWorkspaceBinding, { kind: "project" }>,
+    relativeDir: string,
+  ) => Promise<void>;
+  closeScopedFolderPopover: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
+  reloadSourceTab: (tabKey: string) => Promise<void>;
 }
 
 export function createShellState(): ShellState {
@@ -132,6 +145,7 @@ export function createShellState(): ShellState {
     activeTabKey: null,
     browserTabCounter: 0,
     expandedDirsByWorkspace: new Map<string, Set<string>>(),
+    revealedTreePath: null,
     turnActiveChats: new Set<string>(),
     streamingTextByChatId: new Map<string, string>(),
     pendingDialogsByChatId: new Map<string, OmpDialogRequest[]>(),
@@ -174,8 +188,11 @@ export function queryShellElements(): ShellElements {
     pdfViewerEl: document.getElementById("pdf-viewer")!,
     pdfCanvasEl: document.getElementById("pdf-canvas") as HTMLCanvasElement,
     isolatedViewHostEl: document.getElementById("isolated-view-host")!,
+    quickSearchBtn: document.getElementById("quick-search-btn")!,
     openFolderBtn: document.getElementById("open-folder-btn")!,
     newBrowserTabBtn: document.getElementById("new-browser-tab-btn")!,
+    quickSearchModalEl: document.getElementById("quick-search-modal")!,
+    scopedFolderModalEl: document.getElementById("scoped-folder-modal")!,
     runtimeBadgeEl: document.getElementById("runtime-badge"),
   };
 }
