@@ -1,23 +1,31 @@
+/* Shell Modals & Overlays — Quick Search, Scoped Folder, Worktree & OMP/LGBT Setup */
 .overlay-backdrop {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(28, 27, 24, 0.34);
+  background: rgba(35, 32, 29, 0.34);
+  backdrop-filter: blur(6px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 64px 16px 24px;
+  padding: 60px 16px 24px;
 }
 
 .overlay-card {
-  width: min(560px, 100%);
-  max-height: min(520px, calc(100vh - 96px));
+  width: min(580px, 100%);
+  max-height: min(560px, calc(100vh - 96px));
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  box-shadow: 0 18px 44px rgba(28, 27, 24, 0.22);
+  background: var(--clay-surface, #faf8f4);
+  border: 1px solid var(--clay-edge-strong, rgba(56, 47, 36, 0.18));
+  border-radius: var(--radius-vessel, 22px);
+  box-shadow: var(
+    --clay-shadow-lg,
+    0 18px 42px rgba(42, 35, 27, 0.18),
+    0 4px 12px rgba(42, 35, 27, 0.09),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -2px 5px rgba(56, 47, 36, 0.06)
+  );
   overflow: hidden;
 }
 
@@ -26,9 +34,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 14px;
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 12px 16px;
+  background: var(--clay-tray, #e3ded5);
+  border-bottom: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  flex-shrink: 0;
+}
+
+.overlay-header .icon-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-cell, 8px);
+  color: var(--clay-ink-secondary, #544e46);
+  flex-shrink: 0;
 }
 
 .overlay-title-group {
@@ -40,71 +61,119 @@
 
 .overlay-title {
   margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-primary);
+  font-family: var(--font-display, "Segoe UI Variable Display", "Bahnschrift", "Segoe UI", system-ui, sans-serif);
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--clay-ink, #23201d);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .overlay-search-row {
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--border-hairline);
-  background: var(--bg-surface);
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  background: var(--clay-surface, #faf8f4);
+  flex-shrink: 0;
 }
 
 .quick-search-input {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-canvas);
-  color: var(--ink-primary);
-  font-family: var(--font-mono);
+  padding: 9px 12px;
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  border-radius: var(--radius-control, 12px);
+  background: var(--clay-well, #e6e1d8);
+  box-shadow: var(
+    --clay-shadow-inset,
+    inset 0 2px 5px rgba(56, 47, 36, 0.11),
+    inset 0 1px 1.5px rgba(56, 47, 36, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.72)
+  );
+  color: var(--clay-ink, #23201d);
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 12.5px;
+  transition:
+    background-color var(--dur-hover, 150ms) ease,
+    border-color var(--dur-hover, 150ms) ease,
+    box-shadow var(--dur-hover, 150ms) ease;
 }
 
-.quick-search-input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  background: var(--bg-surface);
+.quick-search-input::placeholder {
+  color: var(--clay-ink-muted, #665f56);
+}
+
+.quick-search-input:focus,
+.quick-search-input:focus-visible {
+  background: var(--clay-surface, #faf8f4);
+  border-color: var(--clay-accent-border, rgba(27, 94, 82, 0.28));
+  box-shadow:
+    var(
+      --clay-shadow-inset,
+      inset 0 2px 5px rgba(56, 47, 36, 0.11),
+      inset 0 1px 1.5px rgba(56, 47, 36, 0.08),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.72)
+    ),
+    var(
+      --clay-focus-ring-inset,
+      0 0 0 2px var(--clay-accent, #1b5e52),
+      0 0 0 4.5px rgba(27, 94, 82, 0.20)
+    );
+  outline: none;
 }
 
 .overlay-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 
 .overlay-item {
   width: 100%;
   text-align: left;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--ink-primary);
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
+  color: var(--clay-ink, #23201d);
+  padding: 8px 12px;
+  border-radius: var(--radius-control, 12px);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
+  transition:
+    background-color var(--dur-hover, 150ms) ease,
+    border-color var(--dur-hover, 150ms) ease,
+    color var(--dur-hover, 150ms) ease;
 }
 
-.overlay-item:hover,
 .overlay-item.selected {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
+  background: var(--clay-accent-soft, #e1efea);
+  border-color: var(--clay-accent-border, rgba(27, 94, 82, 0.28));
+  color: var(--clay-accent-ink, #12443b);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .overlay-item:hover {
+    background: var(--clay-accent-soft, #e1efea);
+    border-color: var(--clay-accent-border, rgba(27, 94, 82, 0.28));
+    color: var(--clay-accent-ink, #12443b);
+  }
 }
 
 .overlay-item:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--clay-accent, #1b5e52);
   outline-offset: -1px;
+  box-shadow: var(
+    --clay-focus-ring-inset,
+    0 0 0 2px var(--clay-accent, #1b5e52),
+    0 0 0 4.5px rgba(27, 94, 82, 0.20)
+  );
 }
 
 .overlay-item-name {
@@ -114,82 +183,124 @@
 }
 
 .overlay-item-path {
-  font-family: var(--font-mono);
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 11.5px;
-  color: var(--ink-muted);
+  color: var(--clay-ink-muted, #665f56);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.overlay-item.selected .overlay-item-path {
+  color: var(--clay-accent-ink, #12443b);
+  opacity: 0.85;
+}
+
 .overlay-empty {
-  padding: 20px 14px;
+  padding: 24px 16px;
   text-align: center;
   font-size: 12.5px;
-  color: var(--ink-secondary);
+  line-height: 1.5;
+  color: var(--clay-ink-secondary, #544e46);
 }
 
 .overlay-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--border-hairline);
-  background: var(--bg-canvas);
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  background: var(--clay-canvas, #ece8e1);
   font-size: 11.5px;
-  color: var(--ink-muted);
+  color: var(--clay-ink-muted, #665f56);
+  flex-shrink: 0;
 }
 
 .overlay-footer-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.tree-row.revealed {
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
+/* External File Watcher Change Indicators — Kiln Ochre Slip */
 .external-change-badge {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #fef3c7;
-  color: #92400e;
-  border: 1px solid rgba(180, 83, 9, 0.28);
-  font-family: var(--font-mono);
+  padding: 2px 9px;
+  border-radius: var(--radius-pill, 999px);
+  background: var(--clay-ochre-soft, #f6e9d0);
+  color: var(--clay-ochre-ink, #7d450a);
+  border: 1px solid var(--clay-ochre-border, rgba(154, 91, 19, 0.30));
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 11px;
   font-weight: 600;
 }
 
 .tab-modified-dot {
-  color: #b45309;
+  color: var(--clay-ochre, #9a5b13);
   font-size: 10px;
   line-height: 1;
 }
 
+/* Worktree & OMP/LGBT Setup Modal Forms */
 .worktree-form-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px;
+  padding: 16px;
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.worktree-form-body .worktree-form-body {
+  padding: 0;
+  overflow: visible;
+}
+
+.worktree-form-body > .overlay-footer {
+  margin: 6px -16px -16px;
 }
 
 .worktree-field-label {
   font-size: 12px;
   font-weight: 600;
-  color: var(--ink-primary);
+  line-height: 1.45;
+  color: var(--clay-ink, #23201d);
+  word-break: break-word;
+}
+
+p.worktree-field-label {
+  margin: 2px 0 0;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--clay-ink-secondary, #544e46);
 }
 
 .worktree-path-preview {
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-hairline);
-  font-family: var(--font-mono);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: var(--radius-control, 12px);
+  background: var(--clay-well, #e6e1d8);
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  box-shadow: var(
+    --clay-shadow-inset,
+    inset 0 2px 5px rgba(56, 47, 36, 0.11),
+    inset 0 1px 1.5px rgba(56, 47, 36, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.72)
+  );
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 11.5px;
-  color: var(--ink-secondary);
-  word-break: break-all;
+  line-height: 1.5;
+  color: var(--clay-ink-secondary, #544e46);
+  word-break: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-search-input,
+  .overlay-item {
+    transition: none;
+  }
 }

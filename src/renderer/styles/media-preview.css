@@ -5,17 +5,23 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--bg-canvas);
+  background: var(--clay-canvas, #ece8e1);
 }
 
-/* Image Viewer */
+/* Image Viewer — Carved Deep Clay Mat & Sculpted Frame */
 .image-viewer {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: auto;
-  background: #e9e6de;
+  background: var(--clay-well-deep, #dcd6cb);
+  box-shadow: var(
+    --clay-shadow-inset,
+    inset 0 2px 5px rgba(56, 47, 36, 0.11),
+    inset 0 1px 1.5px rgba(56, 47, 36, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.72)
+  );
 }
 
 .image-stage {
@@ -25,7 +31,7 @@
   display: flex;
   align-items: safe center;
   justify-content: safe center;
-  padding: 20px;
+  padding: 22px;
 }
 
 .image-frame {
@@ -34,15 +40,21 @@
   justify-content: center;
   background-color: #ffffff;
   background-image:
-    linear-gradient(45deg, #edeae2 25%, transparent 25%),
-    linear-gradient(-45deg, #edeae2 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #edeae2 75%),
-    linear-gradient(-45deg, transparent 75%, #edeae2 75%);
+    linear-gradient(45deg, #ebe6dd 25%, transparent 25%),
+    linear-gradient(-45deg, #ebe6dd 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ebe6dd 75%),
+    linear-gradient(-45deg, transparent 75%, #ebe6dd 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  box-shadow: 0 4px 18px rgba(28, 27, 24, 0.12);
+  border: 1px solid var(--clay-edge-strong, rgba(56, 47, 36, 0.18));
+  border-radius: var(--radius-control, 12px);
+  box-shadow: var(
+    --clay-shadow-md,
+    0 8px 22px rgba(56, 47, 36, 0.09),
+    0 2px 5px rgba(56, 47, 36, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.90),
+    inset 0 -2px 4px rgba(56, 47, 36, 0.05)
+  );
   overflow: hidden;
 }
 
@@ -78,21 +90,21 @@
   height: auto;
 }
 
-/* Spreadsheet Viewer */
+/* Spreadsheet Viewer — Quiet Crisp Porcelain Data Plane */
 .spreadsheet-viewer {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--bg-surface);
+  background: var(--clay-surface, #faf8f4);
 }
 
 .spreadsheet-truncation-banner {
-  padding: 6px 12px;
+  padding: 7px 14px;
   font-size: 12px;
-  background: #fffbeb;
-  border-bottom: 1px solid rgba(180, 83, 9, 0.25);
-  color: #78350f;
+  background: var(--clay-ochre-soft, #f6e9d0);
+  border-bottom: 1px solid var(--clay-ochre-border, rgba(154, 91, 19, 0.30));
+  color: var(--clay-ochre-ink, #7d450a);
   flex-shrink: 0;
 }
 
@@ -100,7 +112,12 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  background: var(--bg-surface);
+  background: var(--clay-surface, #faf8f4);
+}
+
+.spreadsheet-viewer > .media-notice-card,
+.spreadsheet-table-wrap > .media-notice-card {
+  margin: 28px auto;
 }
 
 .spreadsheet-table {
@@ -108,16 +125,17 @@
   border-spacing: 0;
   width: max-content;
   min-width: 100%;
-  font-family: var(--font-sans);
+  font-family: var(--font-sans, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
+  color: var(--clay-ink, #23201d);
 }
 
 .spreadsheet-table th,
 .spreadsheet-table td {
-  padding: 6px 10px;
-  border-right: 1px solid var(--border-hairline);
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 7px 11px;
+  border-right: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  border-bottom: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
   text-align: left;
   vertical-align: top;
   white-space: pre-wrap;
@@ -129,10 +147,10 @@
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--bg-sidebar);
-  color: var(--ink-primary);
+  background: var(--clay-tray, #e3ded5);
+  color: var(--clay-ink, #23201d);
   font-weight: 600;
-  border-bottom: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--clay-edge-strong, rgba(56, 47, 36, 0.18));
 }
 
 .spreadsheet-table .sheet-row-num {
@@ -142,34 +160,39 @@
   width: 44px;
   min-width: 44px;
   text-align: right;
-  font-family: var(--font-mono);
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 11px;
-  color: var(--ink-muted);
-  background: var(--bg-canvas);
-  border-right: 1px solid var(--border-strong);
+  color: var(--clay-ink-muted, #665f56);
+  background: var(--clay-canvas, #ece8e1);
+  border-right: 1px solid var(--clay-edge-strong, rgba(56, 47, 36, 0.18));
   user-select: none;
 }
 
 .spreadsheet-table thead th.sheet-corner {
   z-index: 3;
-  background: var(--bg-subtle);
+  background: var(--clay-well, #e6e1d8);
 }
 
 .spreadsheet-table tbody tr:nth-child(even) td {
-  background: #faf9f6;
+  background: #f5f2ec;
 }
 
 .spreadsheet-table tbody tr:hover td {
-  background: var(--accent-soft);
+  background: var(--clay-accent-soft, #e1efea);
+}
+
+.spreadsheet-table tbody tr:hover th.sheet-row-num {
+  background: var(--clay-tray, #e3ded5);
+  color: var(--clay-ink, #23201d);
 }
 
 .spreadsheet-sheet-tabs {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px 10px;
-  background: var(--bg-sidebar);
-  border-top: 1px solid var(--border-hairline);
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--clay-tray, #e3ded5);
+  border-top: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
   overflow-x: auto;
   flex-shrink: 0;
 }
@@ -178,58 +201,91 @@
   appearance: none;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--ink-secondary);
-  border-radius: var(--radius-sm);
-  padding: 4px 10px;
-  font-family: var(--font-sans);
+  color: var(--clay-ink-secondary, #544e46);
+  border-radius: var(--radius-cell, 8px);
+  padding: 4px 11px;
+  font-family: var(--font-sans, "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif);
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    background-color var(--dur-hover, 150ms) ease,
+    border-color var(--dur-hover, 150ms) ease,
+    color var(--dur-hover, 150ms) ease,
+    box-shadow var(--dur-press, 140ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)),
+    transform var(--dur-press, 140ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1));
 }
 
-.sheet-tab-btn:hover {
-  background: var(--bg-hover);
-  color: var(--ink-primary);
+@media (hover: hover) and (pointer: fine) {
+  .sheet-tab-btn:not(.active):hover {
+    background: var(--clay-hover, #dfd9ce);
+    color: var(--clay-ink, #23201d);
+  }
+}
+
+.sheet-tab-btn:active {
+  transform: translateY(1px) scale(0.975);
 }
 
 .sheet-tab-btn.active {
-  background: var(--bg-surface);
-  border-color: var(--border-strong);
-  color: var(--accent-ink);
+  background: var(--clay-surface, #faf8f4);
+  border-color: var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  box-shadow: var(
+    --clay-shadow-sm,
+    0 2px 6px rgba(56, 47, 36, 0.08),
+    0 1px 2px rgba(56, 47, 36, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -1.5px 2px rgba(56, 47, 36, 0.06)
+  );
+  color: var(--clay-accent-ink, #12443b);
   font-weight: 600;
 }
 
-/* DOCX & Markdown Document Viewers */
+.sheet-tab-btn:focus-visible {
+  outline: 2px solid var(--clay-accent, #1b5e52);
+  outline-offset: 2px;
+  box-shadow: var(--clay-focus-ring, 0 0 0 2px var(--clay-surface, #faf8f4), 0 0 0 4.5px var(--clay-accent, #1b5e52));
+}
+
+/* DOCX & Markdown Reading Surface — Matte Porcelain Plate on Calm Stoneware */
 .docx-viewer,
 .markdown-viewer {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 20px 24px;
-  background: var(--bg-canvas);
+  padding: 22px 24px;
+  background: var(--clay-canvas, #ece8e1);
 }
 
 .docx-page,
 .markdown-page {
-  max-width: 780px;
+  max-width: 760px;
   margin: 0 auto;
-  padding: 28px 34px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
-  box-shadow: 0 2px 12px rgba(28, 27, 24, 0.05);
-  color: var(--ink-primary);
+  padding: 30px 36px;
+  background: var(--clay-surface, #faf8f4);
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  border-radius: var(--radius-card, 16px);
+  box-shadow: var(
+    --clay-shadow-md,
+    0 8px 22px rgba(56, 47, 36, 0.09),
+    0 2px 5px rgba(56, 47, 36, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.90),
+    inset 0 -2px 4px rgba(56, 47, 36, 0.05)
+  );
+  color: var(--clay-ink, #23201d);
   font-size: 14px;
   line-height: 1.65;
 }
 
 .docx-h,
 .md-h {
-  margin: 1.15em 0 0.45em;
-  line-height: 1.3;
+  margin: 1.2em 0 0.45em;
+  font-family: var(--font-display, "Segoe UI Variable Display", "Bahnschrift", "Segoe UI", system-ui, sans-serif);
+  line-height: 1.28;
+  letter-spacing: -0.015em;
   font-weight: 700;
-  color: var(--ink-primary);
+  color: var(--clay-ink, #23201d);
 }
 
 .docx-h:first-child,
@@ -240,8 +296,8 @@
 .docx-h1,
 .md-h1 {
   font-size: 22px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--border-hairline);
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
 }
 
 .docx-h2,
@@ -254,27 +310,38 @@
   font-size: 15.5px;
 }
 
+.docx-h4,
+.md-h4,
+.docx-h5,
+.md-h5,
+.docx-h6,
+.md-h6 {
+  font-size: 14px;
+}
+
 .docx-p,
 .md-p {
-  margin: 0 0 0.85em;
+  margin: 0 0 0.9em;
   white-space: pre-wrap;
 }
 
 .docx-list,
 .md-list {
-  margin: 0 0 0.9em;
+  margin: 0 0 0.95em;
   padding-left: 22px;
 }
 
 .docx-list li,
 .md-list li {
-  margin-bottom: 4px;
+  margin-bottom: 5px;
 }
 
 .docx-table-wrap,
 .md-table-wrap {
-  margin: 12px 0;
+  margin: 14px 0;
   overflow-x: auto;
+  border-radius: var(--radius-cell, 8px);
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
 }
 
 .docx-table,
@@ -288,8 +355,8 @@
 .docx-table td,
 .md-table th,
 .md-table td {
-  border: 1px solid var(--border-strong);
-  padding: 6px 10px;
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  padding: 7px 11px;
   text-align: left;
   vertical-align: top;
   white-space: pre-wrap;
@@ -297,51 +364,62 @@
 
 .docx-table th,
 .md-table th {
-  background: var(--bg-sidebar);
+  background: var(--clay-tray, #e3ded5);
+  color: var(--clay-ink, #23201d);
   font-weight: 600;
+  border-bottom-color: var(--clay-edge-strong, rgba(56, 47, 36, 0.18));
 }
 
 .md-code-wrap {
-  margin: 12px 0;
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
+  margin: 14px 0;
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  border-radius: var(--radius-cell, 8px);
   overflow: hidden;
-  background: var(--bg-canvas);
+  background: var(--clay-well, #e6e1d8);
+  box-shadow: var(
+    --clay-shadow-inset,
+    inset 0 2px 5px rgba(56, 47, 36, 0.11),
+    inset 0 1px 1.5px rgba(56, 47, 36, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.72)
+  );
 }
 
 .md-code-lang {
-  padding: 3px 10px;
-  font-family: var(--font-mono);
+  padding: 4px 12px;
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 10.5px;
-  color: var(--ink-muted);
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border-hairline);
+  color: var(--clay-ink-muted, #665f56);
+  background: var(--clay-tray, #e3ded5);
+  border-bottom: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
   text-transform: lowercase;
 }
 
 .md-code-block {
   margin: 0;
-  padding: 10px 12px;
+  padding: 11px 14px;
   overflow-x: auto;
-  font-family: var(--font-mono);
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 12.5px;
-  line-height: 1.5;
+  line-height: 1.55;
+  color: var(--clay-ink, #23201d);
 }
 
 .md-inline-code {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--bg-subtle);
-  font-family: var(--font-mono);
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  background: var(--clay-well, #e6e1d8);
+  color: var(--clay-ink, #23201d);
+  font-family: var(--font-mono, "Cascadia Code", "Cascadia Mono", "JetBrains Mono", Consolas, monospace);
   font-size: 12px;
 }
 
 .md-blockquote {
-  margin: 12px 0;
-  padding: 6px 14px;
-  border-left: 3px solid var(--accent);
-  background: var(--bg-canvas);
-  color: var(--ink-secondary);
+  margin: 14px 0;
+  padding: 8px 16px;
+  border-left: 3px solid var(--clay-accent, #1b5e52);
+  border-radius: 0 var(--radius-cell, 8px) var(--radius-cell, 8px) 0;
+  background: var(--clay-accent-soft, #e1efea);
+  color: var(--clay-ink-secondary, #544e46);
 }
 
 .md-blockquote > :last-child {
@@ -350,48 +428,79 @@
 
 .md-hr {
   border: none;
-  border-top: 1px solid var(--border-hairline);
-  margin: 16px 0;
+  border-top: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  margin: 18px 0;
 }
 
 .md-link-btn {
   appearance: none;
   border: none;
   padding: 0;
+  border-radius: 4px;
   background: transparent;
-  color: var(--accent-ink);
+  color: var(--clay-accent-ink, #12443b);
   text-decoration: underline;
+  text-underline-offset: 2px;
   font: inherit;
   cursor: pointer;
 }
 
-.md-link-btn:hover {
-  color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .md-link-btn:hover {
+    color: var(--clay-accent, #1b5e52);
+  }
+}
+
+.md-link-btn:focus-visible {
+  outline: 2px solid var(--clay-accent, #1b5e52);
+  outline-offset: 2px;
 }
 
 .md-link-inert {
-  color: var(--ink-secondary);
+  color: var(--clay-ink-secondary, #544e46);
   text-decoration: underline dotted;
+  text-underline-offset: 2px;
 }
 
-/* Segmented toggle in toolbar (Markdown Source/Preview) */
+/* Segmented Toggle in Toolbar (Markdown Source / Preview) — Carved Clay Track */
 .toolbar-segmented {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   padding: 2px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-control, 12px);
+  background: var(--clay-well, #e6e1d8);
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  box-shadow: var(
+    --clay-shadow-inset,
+    inset 0 2px 5px rgba(56, 47, 36, 0.11),
+    inset 0 1px 1.5px rgba(56, 47, 36, 0.08),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.72)
+  );
 }
 
 .toolbar-segmented .btn {
-  padding: 2px 8px;
+  padding: 3px 10px;
   font-size: 11.5px;
-  border-color: transparent;
+  border-radius: var(--radius-cell, 8px);
 }
 
-/* Binary File Notice */
+.toolbar-segmented .btn-subtle {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--clay-ink-secondary, #544e46);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .toolbar-segmented .btn-subtle:hover {
+    background: rgba(250, 248, 244, 0.65);
+    color: var(--clay-ink, #23201d);
+    transform: none;
+  }
+}
+
+/* Binary File Notice — Sculpted Clay Card */
 .binary-notice-wrap {
   flex: 1;
   min-height: 0;
@@ -399,33 +508,52 @@
   align-items: center;
   justify-content: center;
   padding: 28px;
+  background: var(--clay-canvas, #ece8e1);
 }
 
 .media-notice-card {
   max-width: 440px;
-  padding: 22px 24px;
-  background: var(--bg-surface);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-md);
+  padding: 24px 28px;
+  background: var(--clay-surface, #faf8f4);
+  border: 1px solid var(--clay-edge-subtle, rgba(56, 47, 36, 0.10));
+  border-radius: var(--radius-card, 16px);
   text-align: center;
-  box-shadow: 0 2px 10px rgba(28, 27, 24, 0.05);
+  box-shadow: var(
+    --clay-shadow-md,
+    0 8px 22px rgba(56, 47, 36, 0.09),
+    0 2px 5px rgba(56, 47, 36, 0.06),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.90),
+    inset 0 -2px 4px rgba(56, 47, 36, 0.05)
+  );
 }
 
 .media-notice-title {
-  margin: 10px 0 6px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink-primary);
+  margin: 12px 0 6px;
+  font-family: var(--font-display, "Segoe UI Variable Display", "Bahnschrift", "Segoe UI", system-ui, sans-serif);
+  font-size: 15.5px;
+  font-weight: 650;
+  color: var(--clay-ink, #23201d);
 }
 
 .media-notice-sub,
 .media-truncation-note {
   margin: 0;
   font-size: 12.5px;
-  color: var(--ink-secondary);
+  line-height: 1.55;
+  color: var(--clay-ink-secondary, #544e46);
 }
 
 .media-truncation-note {
   margin-top: 14px;
   font-style: italic;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-tab-btn {
+    transition: none;
+  }
+
+  .sheet-tab-btn:active {
+    transform: none;
+  }
 }
