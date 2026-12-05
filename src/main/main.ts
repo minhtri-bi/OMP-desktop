@@ -139,7 +139,7 @@ async function createMainWindow(): Promise<void> {
     minWidth: 1024,
     minHeight: 640,
     title: "OMP Desktop",
-    backgroundColor: "#F8F7F4",
+    backgroundColor: "#ECE8E1",
     webPreferences: {
       preload: path.join(__dirname, "..", "preload", "preload.cjs"),
       contextIsolation: true,
