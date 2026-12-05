@@ -94,3 +94,27 @@ export type CreateWorktreeErrorCode =
   | "ALREADY_EXISTS"
   | "UNBORN_HEAD"
   | "GIT_FAILED";
+
+export interface BrowserNavState {
+  tabKey: string;
+  url: string;
+  title: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  isLoading: boolean;
+  devToolsOpen: boolean;
+  profileLabel: string;
+  profilePath: string;
+}
+
+export type BrowserControlAction = "back" | "forward" | "reload" | "toggle-devtools";
+
+export type BrowserActionResult =
+  | { ok: true; state: BrowserNavState }
+  | { ok: false; error: string };
+
+export interface BlockedNavigationEvent {
+  tabKey: string;
+  url: string;
+  reason: string;
+}

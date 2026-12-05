@@ -481,3 +481,58 @@
 .term-fg-magenta { color: #e879f9; }
 .term-fg-cyan { color: #22d3ee; }
 .term-fg-white { color: #f3f4f6; }
+
+/* Browser Pro Toolbar & Localhost Preview Bar */
+.browser-nav-btn {
+  min-width: 28px;
+  padding: 3px 7px;
+  font-size: 13px;
+}
+
+.browser-url-form {
+  flex: 1;
+  min-width: 140px;
+}
+
+.browser-url-form .url-input {
+  flex: 1;
+  width: auto;
+  min-width: 120px;
+}
+
+.browser-profile-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.terminal-localhost-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 12px;
+  background: #1d1f23;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.terminal-localhost-label {
+  font-size: 11px;
+  color: #9ca3af;
+}
+
+.terminal-localhost-bar .localhost-chip {
+  background: #252830;
+  border-color: rgba(110, 231, 183, 0.35);
+  color: #6ee7b7;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 2px 8px;
+}

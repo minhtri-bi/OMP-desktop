@@ -1,5 +1,5 @@
 import { ipcMain } from "electron";
-import type { PreviewBounds } from "../../shared/contracts";
+import type { BrowserControlAction, PreviewBounds } from "../../shared/contracts";
 import type { IsolatedPreviewManager } from "../preview-manager";
 
 export function registerPreviewIpcHandlers(deps: {
@@ -53,6 +53,17 @@ export function registerPreviewIpcHandlers(deps: {
     }
     return previewManager.navigateBrowser(tabKey, url);
   });
+
+  ipcMain.handle(
+    "omp-desktop:browser-control",
+    async (_event, tabKey: string, action: BrowserControlAction) => {
+      const previewManager = getPreviewManager();
+      if (!previewManager) {
+        return { ok: false as const, error: "Preview manager is not initialized." };
+      }
+      return previewManager.controlBrowserView(tabKey, action);
+    },
+  );
 
   ipcMain.handle("omp-desktop:hide-isolated-views", () => {
     getPreviewManager()?.hideAll();

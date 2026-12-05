@@ -138,6 +138,11 @@ async function createMainWindow(): Promise<void> {
         mainWindow.webContents.send("omp-desktop:open-quick-search");
       }
     },
+    onBrowserNavState: (state) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("omp-desktop:browser-nav-state", state);
+      }
+    },
   });
 
   // Block untrusted navigation in the desktop shell window itself

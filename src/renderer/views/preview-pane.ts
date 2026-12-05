@@ -1,4 +1,5 @@
 import type { ChatWorkspaceBinding, SourceFileContent } from "../../shared/contracts";
+import { normalizeBrowserUrlInput } from "../../shared/localhost-detector";
 import {
   getActiveTab,
   type OpenFileReferenceParams,
@@ -8,16 +9,9 @@ import {
 import { renderGitDiffContent } from "./git-diff-viewer";
 import { renderTerminalTab } from "./terminal-pane";
 
-function computeSourceReadOnlyReason(
-  owningBinding: ChatWorkspaceBinding,
-  sourceData: SourceFileContent,
-): string | null {
-  if (owningBinding.kind === "standalone") {
-    return "Read-only (attached)";
-  }
-  if (sourceData.truncated) {
-    return "Read-only (>2 MB truncated)";
-  }
+function computeSourceReadOnlyReason(owningBinding: ChatWorkspaceBinding, sourceData: SourceFileContent): string | null {
+  if (owningBinding.kind === "standalone") return "Read-only (attached)";
+  if (sourceData.truncated) return "Read-only (>2 MB truncated)";
   return null;
 }
 
@@ -341,12 +335,14 @@ export async function openBrowserTab(ctx: ShellContext, initialUrl = "about:blan
   ctx.hideSiblingPopover();
   state.browserTabCounter += 1;
   const tabKey = `browser:${state.browserTabCounter}`;
-  const url = /^https?:\/\//i.test(initialUrl) ? initialUrl : "https://example.com";
+  const normalized = normalizeBrowserUrlInput(initialUrl);
+  const url = /^https?:\/\//i.test(normalized) ? normalized : "https://example.com";
   const tab: OpenTab = {
     tabKey,
     kind: "browser",
     title: "Browser",
     browserUrl: url,
+    browserProfileLabel: "Isolated: browser-profiles",
     allowExternalNetwork: true,
   };
   state.openTabs.push(tab);
@@ -462,7 +458,14 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
     if (!res.ok) {
       ctx.showError("PREVIEW_BLOCKED", res.error);
     } else {
+      tab.browserUrl = res.url;
+      tab.browserProfileLabel = res.profileLabel ?? tab.browserProfileLabel;
+      tab.browserProfilePath = res.profilePath ?? tab.browserProfilePath;
+      tab.browserCanGoBack = res.canGoBack ?? tab.browserCanGoBack;
+      tab.browserCanGoForward = res.canGoForward ?? tab.browserCanGoForward;
+      tab.browserDevToolsOpen = res.devToolsOpen ?? tab.browserDevToolsOpen;
       els.isolatedViewHostEl.dataset.viewReady = "true";
+      if (state.activeTabKey === tab.tabKey) ctx.renderToolbar(tab);
     }
   }
 }

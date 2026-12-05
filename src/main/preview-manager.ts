@@ -2,7 +2,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { app, protocol, session, WebContentsView, type BaseWindow, type Session } from "electron";
-import type { PreviewBounds } from "../shared/contracts";
+import type {
+  BrowserActionResult,
+  BrowserControlAction,
+  BrowserNavState,
+  PreviewBounds,
+} from "../shared/contracts";
+import { normalizeBrowserUrlInput } from "../shared/localhost-detector";
 import { canonicalizeExistingPath, normalizeForComparison, resolvePreviewSubresource } from "./path-resolver";
 import {
   mimeTypeForPath,
@@ -44,6 +50,7 @@ export function registerPreviewProtocolScheme(): void {
 
 export class IsolatedPreviewManager {
   private readonly hostWindow: BaseWindow;
+  private readonly profileDir: string;
   private readonly previewSession: Session;
   private readonly browserSession: Session;
   private readonly scopesByToken = new Map<string, ScopeRegistration>();
@@ -54,21 +61,24 @@ export class IsolatedPreviewManager {
   private readonly onRequestNewBrowserTab: (url: string) => void;
   private readonly onBlockedNavigation: (tabKey: string, url: string, reason: string) => void;
   private readonly onRequestQuickSearch?: () => void;
+  private readonly onBrowserNavState?: (state: BrowserNavState) => void;
 
   constructor(params: {
     hostWindow: BaseWindow;
     onRequestNewBrowserTab: (url: string) => void;
     onBlockedNavigation: (tabKey: string, url: string, reason: string) => void;
     onRequestQuickSearch?: () => void;
+    onBrowserNavState?: (state: BrowserNavState) => void;
   }) {
     this.hostWindow = params.hostWindow;
     this.onRequestNewBrowserTab = params.onRequestNewBrowserTab;
     this.onBlockedNavigation = params.onBlockedNavigation;
     this.onRequestQuickSearch = params.onRequestQuickSearch;
+    this.onBrowserNavState = params.onBrowserNavState;
 
     // Separate profiles stored outside project folders under Electron userData/browser-profiles
-    const profileBase = path.join(app.getPath("userData"), "browser-profiles");
-    fs.mkdirSync(profileBase, { recursive: true });
+    this.profileDir = path.join(app.getPath("userData"), "browser-profiles");
+    fs.mkdirSync(this.profileDir, { recursive: true });
 
     // Non-persistent isolated partition for local HTML previews
     this.previewSession = session.fromPartition("omp-preview-isolated");
@@ -136,6 +146,10 @@ export class IsolatedPreviewManager {
         typeof details.webContentsId === "number"
           ? this.viewMetaByWebContentsId.get(details.webContentsId)
           : undefined;
+      if (!managed && details.url.startsWith("devtools://devtools/")) {
+        callback({ cancel: false });
+        return;
+      }
       const decision = shouldAllowPreviewNetworkRequest({
         requestUrl: details.url,
         viewKind: managed?.kind ?? defaultKind,
@@ -197,6 +211,27 @@ export class IsolatedPreviewManager {
     };
   }
 
+  private buildNavState(managed: ManagedIsolatedView): BrowserNavState {
+    const wc = managed.view.webContents;
+    const destroyed = wc.isDestroyed();
+    return {
+      tabKey: managed.tabKey,
+      url: destroyed ? managed.currentUrl : wc.getURL() || managed.currentUrl,
+      title: destroyed ? "" : wc.getTitle(),
+      canGoBack: destroyed ? false : wc.navigationHistory.canGoBack(),
+      canGoForward: destroyed ? false : wc.navigationHistory.canGoForward(),
+      isLoading: destroyed ? false : wc.isLoading(),
+      devToolsOpen: destroyed ? false : wc.isDevToolsOpened(),
+      profileLabel:
+        managed.kind === "browser" ? "Isolated: browser-profiles" : "Isolated: preview",
+      profilePath: this.profileDir,
+    };
+  }
+
+  private emitNavState(managed: ManagedIsolatedView): void {
+    this.onBrowserNavState?.(this.buildNavState(managed));
+  }
+
   async openOrFocusView(params: {
     tabKey: string;
     kind: "html-preview" | "browser";
@@ -204,8 +239,21 @@ export class IsolatedPreviewManager {
     workspaceToken?: string;
     allowExternalNetwork: boolean;
     bounds: PreviewBounds;
-  }): Promise<{ ok: true; url: string; allowExternalNetwork: boolean } | { ok: false; error: string }> {
-    const navCheck = validateNavigationUrl(params.url, params.kind, params.workspaceToken);
+  }): Promise<
+    | {
+        ok: true;
+        url: string;
+        allowExternalNetwork: boolean;
+        profileLabel?: string;
+        profilePath?: string;
+        canGoBack?: boolean;
+        canGoForward?: boolean;
+        devToolsOpen?: boolean;
+      }
+    | { ok: false; error: string }
+  > {
+    const targetUrl = params.kind === "browser" ? normalizeBrowserUrlInput(params.url) : params.url;
+    const navCheck = validateNavigationUrl(targetUrl, params.kind, params.workspaceToken);
     if (!navCheck.allowed) {
       return { ok: false, error: navCheck.reason ?? "Blocked navigation URL." };
     }
@@ -232,20 +280,34 @@ export class IsolatedPreviewManager {
         workspaceToken: params.workspaceToken,
         allowExternalNetwork: params.kind === "browser" ? true : params.allowExternalNetwork,
         view,
-        currentUrl: params.url,
+        currentUrl: targetUrl,
         bounds: params.bounds,
       };
       this.views.set(params.tabKey, managed);
       this.viewMetaByWebContentsId.set(view.webContents.id, managed);
 
       const currentManaged = managed;
-      view.webContents.on("will-navigate", (event, targetUrl) => {
-        const check = validateNavigationUrl(targetUrl, currentManaged.kind, currentManaged.workspaceToken);
+      view.webContents.on("will-navigate", (event, nextUrl) => {
+        const check = validateNavigationUrl(nextUrl, currentManaged.kind, currentManaged.workspaceToken);
         if (!check.allowed) {
           event.preventDefault();
-          this.onBlockedNavigation(currentManaged.tabKey, targetUrl, check.reason ?? "Blocked URI.");
+          this.onBlockedNavigation(currentManaged.tabKey, nextUrl, check.reason ?? "Blocked URI.");
         }
       });
+
+      view.webContents.on("did-navigate", (_event, nextUrl) => {
+        currentManaged.currentUrl = nextUrl;
+        this.emitNavState(currentManaged);
+      });
+      view.webContents.on("did-navigate-in-page", (_event, nextUrl) => {
+        currentManaged.currentUrl = nextUrl;
+        this.emitNavState(currentManaged);
+      });
+      view.webContents.on("did-start-loading", () => this.emitNavState(currentManaged));
+      view.webContents.on("did-stop-loading", () => this.emitNavState(currentManaged));
+      view.webContents.on("page-title-updated", () => this.emitNavState(currentManaged));
+      view.webContents.on("devtools-opened", () => this.emitNavState(currentManaged));
+      view.webContents.on("devtools-closed", () => this.emitNavState(currentManaged));
 
       view.webContents.setWindowOpenHandler(({ url }) => {
         const browserCheck = validateNavigationUrl(url, "browser");
@@ -276,15 +338,22 @@ export class IsolatedPreviewManager {
       });
 
       this.hostWindow.contentView.addChildView(view);
-      await view.webContents.loadURL(params.url);
+      await view.webContents.loadURL(targetUrl);
     }
 
     managed.bounds = params.bounds;
     this.showOnly(params.tabKey, params.bounds);
+    const navState = this.buildNavState(managed);
+    this.emitNavState(managed);
     return {
       ok: true,
-      url: managed.currentUrl,
+      url: navState.url,
       allowExternalNetwork: managed.allowExternalNetwork,
+      profileLabel: navState.profileLabel,
+      profilePath: navState.profilePath,
+      canGoBack: navState.canGoBack,
+      canGoForward: navState.canGoForward,
+      devToolsOpen: navState.devToolsOpen,
     };
   }
 
@@ -350,13 +419,46 @@ export class IsolatedPreviewManager {
     if (!managed || managed.kind !== "browser") {
       return { ok: false, error: "Browser tab not found." };
     }
-    const check = validateNavigationUrl(url, "browser");
+    const normalized = normalizeBrowserUrlInput(url);
+    const check = validateNavigationUrl(normalized, "browser");
     if (!check.allowed) {
       return { ok: false, error: check.reason ?? "Blocked URL." };
     }
-    managed.currentUrl = url;
-    await managed.view.webContents.loadURL(url);
-    return { ok: true, url };
+    managed.currentUrl = normalized;
+    await managed.view.webContents.loadURL(normalized);
+    this.emitNavState(managed);
+    return { ok: true, url: managed.view.webContents.getURL() || normalized };
+  }
+
+  async controlBrowserView(
+    tabKey: string,
+    action: BrowserControlAction,
+  ): Promise<BrowserActionResult> {
+    const managed = this.views.get(tabKey);
+    if (!managed || managed.view.webContents.isDestroyed()) {
+      return { ok: false, error: "Isolated view tab not found." };
+    }
+    const wc = managed.view.webContents;
+    if (action === "back") {
+      if (managed.kind === "browser" && wc.navigationHistory.canGoBack()) {
+        wc.navigationHistory.goBack();
+      }
+    } else if (action === "forward") {
+      if (managed.kind === "browser" && wc.navigationHistory.canGoForward()) {
+        wc.navigationHistory.goForward();
+      }
+    } else if (action === "reload") {
+      wc.reload();
+    } else if (action === "toggle-devtools") {
+      if (wc.isDevToolsOpened()) {
+        wc.closeDevTools();
+      } else {
+        wc.openDevTools({ mode: "detach" });
+      }
+    }
+    const state = this.buildNavState(managed);
+    this.emitNavState(managed);
+    return { ok: true, state };
   }
 
   closeView(tabKey: string): void {
@@ -373,6 +475,9 @@ export class IsolatedPreviewManager {
       // ignore if window already closing
     }
     if (!managed.view.webContents.isDestroyed()) {
+      if (managed.view.webContents.isDevToolsOpened()) {
+        managed.view.webContents.closeDevTools();
+      }
       managed.view.webContents.close();
     }
   }

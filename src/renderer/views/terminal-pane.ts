@@ -1,4 +1,5 @@
 import type { TerminalExitEvent, TerminalOutputEvent } from "../../shared/contracts";
+import { detectLocalhostUrls } from "../../shared/localhost-detector";
 import { parseAnsiText } from "../../shared/terminal-ansi";
 import {
   getActiveChat,
@@ -9,7 +10,51 @@ import {
 } from "../state/shell-state";
 
 const MAX_SCROLLBACK_LINES = 2000;
+const MAX_LOCALHOST_URLS = 8;
 let terminalTabCounter = 0;
+
+function recordTerminalLocalhostUrls(tab: OpenTab, rawText: string): boolean {
+  const detected = detectLocalhostUrls(rawText);
+  if (detected.length === 0) return false;
+  tab.terminalLocalhostUrls = tab.terminalLocalhostUrls ?? [];
+  let changed = false;
+  for (const url of detected) {
+    if (!tab.terminalLocalhostUrls.includes(url)) {
+      tab.terminalLocalhostUrls.push(url);
+      changed = true;
+    }
+  }
+  if (tab.terminalLocalhostUrls.length > MAX_LOCALHOST_URLS) {
+    tab.terminalLocalhostUrls.splice(0, tab.terminalLocalhostUrls.length - MAX_LOCALHOST_URLS);
+  }
+  return changed;
+}
+
+function renderLocalhostBar(ctx: ShellContext, barEl: HTMLElement, urls: readonly string[]): void {
+  barEl.replaceChildren();
+  if (urls.length === 0) {
+    barEl.classList.add("hidden");
+    return;
+  }
+  barEl.classList.remove("hidden");
+  const label = document.createElement("span");
+  label.className = "terminal-localhost-label";
+  label.textContent = "Detected localhost:";
+  barEl.append(label);
+
+  urls.forEach((url, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-subtle localhost-chip";
+    btn.dataset.testid = `terminal-open-localhost-${idx}`;
+    btn.title = `Open ${url} in isolated browser tab`;
+    btn.textContent = `Open ${url}`;
+    btn.addEventListener("click", () => {
+      void ctx.openBrowserTab(url);
+    });
+    barEl.append(btn);
+  });
+}
 
 function appendTerminalLines(
   tab: OpenTab,
@@ -172,12 +217,21 @@ export function handleTerminalOutput(ctx: ShellContext, event: TerminalOutputEve
   if (!tab) return;
 
   appendTerminalLines(tab, event.stream, event.data);
+  const urlsChanged = recordTerminalLocalhostUrls(tab, event.data);
   if (ctx.state.activeTabKey === tab.tabKey) {
     const outputEl = ctx.els.terminalViewerEl.querySelector<HTMLElement>(
       '[data-testid="terminal-output"]',
     );
     if (outputEl) {
       renderOutputLines(outputEl, tab.terminalLines ?? []);
+    }
+    if (urlsChanged) {
+      const barEl = ctx.els.terminalViewerEl.querySelector<HTMLElement>(
+        '[data-testid="terminal-localhost-bar"]',
+      );
+      if (barEl) {
+        renderLocalhostBar(ctx, barEl, tab.terminalLocalhostUrls ?? []);
+      }
     }
   }
 }
@@ -207,6 +261,11 @@ export function renderTerminalTab(ctx: ShellContext, tab: OpenTab): void {
   if (tab.kind !== "terminal") {
     return;
   }
+
+  const localhostBar = document.createElement("div");
+  localhostBar.className = "terminal-localhost-bar hidden";
+  localhostBar.dataset.testid = "terminal-localhost-bar";
+  renderLocalhostBar(ctx, localhostBar, tab.terminalLocalhostUrls ?? []);
 
   const outputEl = document.createElement("div");
   outputEl.className = "terminal-output";
@@ -288,7 +347,7 @@ export function renderTerminalTab(ctx: ShellContext, tab: OpenTab): void {
   });
 
   form.append(prompt, input, sendBtn);
-  host.append(outputEl, form);
+  host.append(localhostBar, outputEl, form);
 
   if (tab.terminalRunning) {
     input.focus();

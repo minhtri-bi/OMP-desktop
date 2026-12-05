@@ -1,4 +1,5 @@
 import type { ChatLinkItem, ChatThread } from "../../shared/contracts";
+import { detectLocalhostUrls } from "../../shared/localhost-detector";
 import {
   buildNoConfiguredModelCard,
   buildOmpDialogCard,
@@ -319,6 +320,33 @@ export function renderActiveChat(ctx: ShellContext): void {
         chipList.append(chip);
       }
       card.append(chipList);
+    }
+
+    const localhostUrls = detectLocalhostUrls(msg.text);
+    if (localhostUrls.length > 0) {
+      const localList = document.createElement("div");
+      localList.className = "chip-list";
+      localhostUrls.forEach((url, idx) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "file-chip external-url-chip localhost-chip";
+        chip.dataset.testid = `localhost-preview-chip-${idx}`;
+        chip.title = `Open ${url} in isolated browser tab`;
+
+        const badgeEl = document.createElement("span");
+        badgeEl.className = "chip-badge";
+        badgeEl.textContent = "LOCAL";
+
+        const labelEl = document.createElement("span");
+        labelEl.textContent = url;
+
+        chip.append(badgeEl, labelEl);
+        chip.addEventListener("click", () => {
+          void ctx.openBrowserTab(url);
+        });
+        localList.append(chip);
+      });
+      card.append(localList);
     }
 
     els.chatTranscriptEl.append(card);

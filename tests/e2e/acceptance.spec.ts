@@ -1769,3 +1769,99 @@ rl.on("close", () => process.exit(0));
     fs.rmSync(stage4cDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   }
 });
+
+test("Slice 5A: Visible Browser Pro (localhost preview detection, URL bar, Back/Forward/Reload, profile badge, DevTools, scheme blocking)", async () => {
+  let page2Hits = 0;
+  const localServer = http.createServer((req, res) => {
+    if (req.url === "/page2") {
+      page2Hits += 1;
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end("<!doctype html><html><head><title>Page Two</title></head><body><h1>Page Two</h1></body></html>");
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end("<!doctype html><html><head><title>Page One</title></head><body><h1>Page One</h1></body></html>");
+  });
+
+  await new Promise<void>((resolve) => {
+    localServer.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = localServer.address();
+  const localPort = typeof addr === "object" && addr ? addr.port : 0;
+  expect(localPort).toBeGreaterThan(0);
+
+  const page1Url = `http://127.0.0.1:${localPort}/page1`;
+  const page2Url = `http://127.0.0.1:${localPort}/page2`;
+
+  try {
+    // Ensure we are on Workspace A project chat
+    await page.getByTestId("chat-item-chat-restored-workspace-a-001").click();
+
+    // 1. Open terminal and emit a localhost URL -> verify one-click terminal preview chip opens isolated browser tab
+    await page.getByTestId("new-terminal-tab-btn").click();
+    await expect(page.getByTestId("terminal-viewer")).toBeVisible();
+    await page
+      .getByTestId("terminal-input")
+      .fill(`Write-Output "Dev server ready at ${page1Url}."`);
+    await page.getByTestId("terminal-send-btn").click();
+
+    const openLocalBtn = page.getByTestId("terminal-open-localhost-0");
+    await expect(openLocalBtn).toBeVisible({ timeout: 8_000 });
+    await expect(openLocalBtn).toContainText(page1Url);
+    await openLocalBtn.click();
+
+    // 2. Verify isolated profile indicator, URL bar value, and ZERO desktop bridge inside WebContentsView
+    await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+    await expect(page.getByTestId("browser-profile-badge")).toHaveText("Isolated: browser-profiles");
+    const badgeTitle = await page.getByTestId("browser-profile-badge").getAttribute("title");
+    expect(badgeTitle?.toLowerCase()).toContain("browser-profiles");
+    await expect(page.getByTestId("browser-url-input")).toHaveValue(page1Url);
+    await expect(page.getByTestId("browser-back-btn")).toBeDisabled();
+
+    const bridgeLeakCheck = await electronApp.evaluate(async ({ BrowserWindow }, expectedUrl) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) return { found: false, hasOmpDesktop: true };
+      const children = win.contentView.children as Array<{
+        webContents?: { getURL: () => string; executeJavaScript: (code: string) => Promise<unknown> };
+      }>;
+      const view = children.find((c) => c.webContents?.getURL() === expectedUrl);
+      if (!view?.webContents) return { found: false, hasOmpDesktop: true };
+      const hasOmpDesktop = await view.webContents.executeJavaScript("typeof window.ompDesktop !== 'undefined'");
+      return { found: true, hasOmpDesktop: Boolean(hasOmpDesktop) };
+    }, page1Url);
+    expect(bridgeLeakCheck).toEqual({ found: true, hasOmpDesktop: false });
+
+    // 3. Navigate using bare 127.0.0.1:<port>/page2 input -> normalizes to http:// and enables Back
+    await page.getByTestId("browser-url-input").fill(`127.0.0.1:${localPort}/page2`);
+    await page.getByTestId("browser-go-btn").click();
+    await expect(page.getByTestId("browser-url-input")).toHaveValue(page2Url);
+    await expect(page.getByTestId("browser-back-btn")).toBeEnabled();
+    const hitsBeforeReload = page2Hits;
+    expect(hitsBeforeReload).toBeGreaterThanOrEqual(1);
+
+    // 4. Back -> Page One, Forward -> Page Two, Reload -> increments hit count
+    await page.getByTestId("browser-back-btn").click();
+    await expect(page.getByTestId("browser-url-input")).toHaveValue(page1Url);
+    await expect(page.getByTestId("browser-forward-btn")).toBeEnabled();
+
+    await page.getByTestId("browser-forward-btn").click();
+    await expect(page.getByTestId("browser-url-input")).toHaveValue(page2Url);
+
+    await page.getByTestId("browser-reload-btn").click();
+    await expect.poll(() => page2Hits, { timeout: 5_000 }).toBeGreaterThan(hitsBeforeReload);
+
+    // 5. Per-tab DevTools toggle open and close cleanly
+    await page.getByTestId("browser-devtools-btn").click();
+    await expect(page.getByTestId("browser-devtools-btn")).toHaveText("Close DevTools");
+    await page.getByTestId("browser-devtools-btn").click();
+    await expect(page.getByTestId("browser-devtools-btn")).toHaveText("DevTools");
+
+    // 6. Dangerous URI scheme remains blocked
+    await page.getByTestId("browser-url-input").fill("file:///C:/Windows/win.ini");
+    await page.getByTestId("browser-go-btn").click();
+    await expect(page.getByTestId("link-error-banner")).toBeVisible();
+    await expect(page.getByTestId("link-error-code")).toHaveText("BLOCKED_NAVIGATION");
+  } finally {
+    await new Promise<void>((resolve) => localServer.close(() => resolve()));
+  }
+});
