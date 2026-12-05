@@ -24,6 +24,15 @@ export function renderTabStrip(ctx: ShellContext): void {
     const label = document.createElement("span");
     label.textContent = tab.title;
     btn.append(kindTag, label);
+    if (tab.dirty) {
+      const dirtyDot = document.createElement("span");
+      dirtyDot.className = "tab-dirty-dot";
+      dirtyDot.dataset.testid = "tab-dirty-dot";
+      dirtyDot.title = "Unsaved changes";
+      dirtyDot.setAttribute("aria-label", "Unsaved changes");
+      dirtyDot.textContent = "●";
+      btn.append(dirtyDot);
+    }
     if (tab.externallyModified) {
       const dot = document.createElement("span");
       dot.className = "tab-modified-dot";
