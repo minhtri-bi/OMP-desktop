@@ -1,0 +1,245 @@
+/* Right Preview Pane */
+.preview-pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-surface);
+}
+
+.tab-strip {
+  height: 40px;
+  padding: 0 8px;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-hairline);
+  overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.tab-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 33px;
+  padding: 0 8px 0 10px;
+  border-radius: 6px 6px 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  flex-shrink: 0;
+}
+
+.tab-item.active {
+  background: var(--bg-surface);
+  border-color: var(--border-hairline);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.tab-btn {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tab-kind-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  text-transform: uppercase;
+}
+
+.breadcrumbs-bar {
+  position: relative;
+  min-height: 32px;
+  padding: 4px 12px;
+  display: flex;
+  align-items: center;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.breadcrumbs-nav {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.crumb-sep {
+  color: var(--ink-muted);
+}
+
+.crumb-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  padding: 2px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.crumb-btn:hover {
+  background: var(--accent-soft);
+}
+
+.crumb-static {
+  color: var(--ink-secondary);
+  padding: 2px 4px;
+}
+
+.sibling-popover {
+  position: absolute;
+  top: 32px;
+  left: 12px;
+  z-index: 20;
+  min-width: 240px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px rgba(28, 27, 24, 0.14);
+}
+
+.preview-toolbar {
+  height: 38px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--bg-canvas);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toolbar-label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+}
+
+.url-input {
+  width: 280px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.preview-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.preview-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 32px;
+  color: var(--ink-secondary);
+}
+
+.preview-empty-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.preview-empty-sub {
+  margin: 0;
+  max-width: 340px;
+  font-size: 13px;
+}
+
+.source-viewer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  background: var(--bg-surface);
+}
+
+.source-line {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  padding: 0 14px 0 6px;
+}
+
+.source-line.highlighted {
+  background: var(--highlight-line);
+}
+
+.source-gutter {
+  user-select: none;
+  text-align: right;
+  padding-right: 12px;
+  color: var(--ink-muted);
+}
+
+.source-code {
+  white-space: pre;
+}
+
+.pdf-viewer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #e9e6de;
+  padding: 18px;
+}
+
+.pdf-canvas-wrap {
+  display: flex;
+  justify-content: safe center;
+}
+
+#pdf-canvas {
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(28, 27, 24, 0.14);
+}
+
+.isolated-view-host {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: #ffffff;
+}
