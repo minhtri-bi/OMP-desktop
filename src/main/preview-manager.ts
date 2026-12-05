@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { app, protocol, session, WebContentsView, type BaseWindow, type Session } from "electron";
+import { app, session, WebContentsView, type BaseWindow, type CustomScheme, type Session } from "electron";
 import type {
   BrowserActionResult,
   BrowserControlAction,
@@ -40,19 +40,17 @@ interface ManagedIsolatedView {
   bounds: PreviewBounds;
 }
 
-export function registerPreviewProtocolScheme(): void {
-  protocol.registerSchemesAsPrivileged([
-    {
-      scheme: PREVIEW_PROTOCOL_SCHEME,
-      privileges: {
-        standard: true,
-        secure: true,
-        supportFetchAPI: true,
-        corsEnabled: false,
-        stream: true,
-      },
+export function getPreviewSchemePrivilege(): CustomScheme {
+  return {
+    scheme: PREVIEW_PROTOCOL_SCHEME,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: false,
+      stream: true,
     },
-  ]);
+  };
 }
 
 export class IsolatedPreviewManager {

@@ -4,7 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { SHELL_CSP_HEADER, SHELL_CSP_META } from "../../src/main/shell-security";
+import { validateNavigationUrl } from "../../src/main/preview-policy";
+import {
+  resolveShellAssetPath,
+  SHELL_CSP_HEADER,
+  SHELL_CSP_META,
+  SHELL_ENTRY_URL,
+} from "../../src/main/shell-security";
 
 const REPO_ROOT = path.resolve(process.cwd());
 const tempDirs: string[] = [];
@@ -92,5 +98,27 @@ describe("Electron Fuses hardening & strict CSP audit (ACC-19)", () => {
     expect(failedOutput).toContain("[ARCH-06]");
     expect(failedOutput).toContain("unsafe-eval");
     expect(failedOutput).toContain("object-src 'none'");
+  });
+
+  it("resolves omp-shell://app/ assets safely inside renderer root and blocks omp-shell:// in isolated views", () => {
+    const rendererRoot = path.join(REPO_ROOT, "dist", "renderer");
+
+    const entry = resolveShellAssetPath(rendererRoot, SHELL_ENTRY_URL);
+    expect(entry).toEqual({ ok: true, filePath: path.join(rendererRoot, "index.html") });
+
+    const rootDefault = resolveShellAssetPath(rendererRoot, "omp-shell://app/");
+    expect(rootDefault).toEqual({ ok: true, filePath: path.join(rendererRoot, "index.html") });
+
+    const worker = resolveShellAssetPath(rendererRoot, "omp-shell://app/pdf.worker.min.mjs");
+    expect(worker).toEqual({ ok: true, filePath: path.join(rendererRoot, "pdf.worker.min.mjs") });
+
+    expect(resolveShellAssetPath(rendererRoot, "omp-shell://app/../main/main.cjs").ok).toBe(false);
+    expect(resolveShellAssetPath(rendererRoot, "omp-shell://app/%2e%2e/package.json").ok).toBe(false);
+    expect(resolveShellAssetPath(rendererRoot, "omp-shell://app/..\\main\\main.cjs").ok).toBe(false);
+    expect(resolveShellAssetPath(rendererRoot, "omp-shell://evil/index.html").ok).toBe(false);
+    expect(resolveShellAssetPath(rendererRoot, "file:///C:/Windows/win.ini").ok).toBe(false);
+
+    expect(validateNavigationUrl(SHELL_ENTRY_URL, "html-preview", "ws-abc").allowed).toBe(false);
+    expect(validateNavigationUrl(SHELL_ENTRY_URL, "browser").allowed).toBe(false);
   });
 });

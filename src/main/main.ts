@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow, session } from "electron";
+import { app, BrowserWindow, protocol, session } from "electron";
 import type {
   ChatMessage,
   HostOpenPreviewEvent,
@@ -16,14 +16,20 @@ import { registerOmpIpcHandlers } from "./ipc/omp-ipc";
 import { registerPreviewIpcHandlers } from "./ipc/preview-ipc";
 import { registerTerminalIpcHandlers } from "./ipc/terminal-ipc";
 import { registerWorkspaceIpcHandlers } from "./ipc/workspace-ipc";
-import { IsolatedPreviewManager, registerPreviewProtocolScheme } from "./preview-manager";
+import { getPreviewSchemePrivilege, IsolatedPreviewManager } from "./preview-manager";
 import { OmpSessionRegistry } from "./session-registry";
-import { installShellCspHeaderGuard } from "./shell-security";
+import {
+  attachPackagedSmokeProbe,
+  getShellSchemePrivilege,
+  installShellProtocolAndCsp,
+  SHELL_ENTRY_URL,
+  SHELL_ORIGIN,
+} from "./shell-security";
 import { TerminalSessionManager } from "./terminal-manager";
 import { WorkspaceWatcherManager } from "./workspace-watcher";
 
-// Must be called synchronously BEFORE app.whenReady()
-registerPreviewProtocolScheme();
+// Must be called synchronously ONCE BEFORE app.whenReady()
+protocol.registerSchemesAsPrivileged([getShellSchemePrivilege(), getPreviewSchemePrivilege()]);
 
 // Configure isolated userData path BEFORE acquiring the single-instance lock so distinct test
 // profiles do not block each other while two launches sharing one profile enforce a single writer.
@@ -166,15 +172,33 @@ async function createMainWindow(): Promise<void> {
 
   // Block untrusted navigation in the desktop shell window itself
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith("file://")) {
+    if (!url.startsWith(`${SHELL_ORIGIN}/`)) {
       event.preventDefault();
     }
   });
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
 
-  const rendererHtml = path.join(__dirname, "..", "renderer", "index.html");
-  await mainWindow.loadFile(rendererHtml);
+  const smoke =
+    process.env.OMP_DESKTOP_SMOKE_EXIT === "1" ? attachPackagedSmokeProbe(mainWindow) : null;
+
+  try {
+    await mainWindow.loadURL(SHELL_ENTRY_URL);
+  } catch (err) {
+    if (smoke) {
+      smoke.recordLoadError(err instanceof Error ? err.message : String(err));
+      await smoke.waitAndEmit();
+      setTimeout(() => app.quit(), 150);
+      return;
+    }
+    throw err;
+  }
   startupDurationMs = Math.max(1, Date.now() - appStartTimeMs);
+
+  if (smoke) {
+    void smoke.waitAndEmit().finally(() => {
+      setTimeout(() => app.quit(), 150);
+    });
+  }
 }
 
 let quitPhase: "idle" | "disposing" | "ready" = "idle";
@@ -193,7 +217,7 @@ if (!hasSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
-    installShellCspHeaderGuard(session.defaultSession);
+    installShellProtocolAndCsp(session.defaultSession, path.join(__dirname, "..", "renderer"));
     store.initStore(app.getPath("userData"));
     store.initializeFixtureOrDefaultState(path.resolve(__dirname, "..", ".."));
     workspaceWatcher.syncWorkspaces(store.workspaces.values());

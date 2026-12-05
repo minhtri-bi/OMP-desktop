@@ -19,7 +19,7 @@ Every packaged Windows binary (`OMP Desktop.exe`) MUST have the following Electr
 | `EnableNodeCliInspectArguments` | `false` | Blocks `--inspect` / `--inspect-brk` debugger attachment on packaged binaries. |
 | `EnableEmbeddedAsarIntegrityValidation` | `true` | Validates the `app.asar` header hash embedded in the Windows executable resource. |
 | `OnlyLoadAppFromAsar` | `true` | Forces Electron to load application code strictly from `resources/app.asar`, rejecting loose `resources/app/` shadowing. |
-| `GrantFileProtocolExtraPrivileges` | `false` | Prevents `file://` pages from receiving elevated privileged capabilities beyond the typed preload bridge. |
+| `GrantFileProtocolExtraPrivileges` | `false` | Prevents `file://` pages from receiving elevated privileged capabilities; the desktop shell is served over the dedicated privileged `omp-shell://app/` custom protocol on `session.defaultSession` instead of `file://`. |
 
 ## 2. Decision: Native Addon Unpacking (`koffi`)
 
@@ -30,7 +30,7 @@ Every packaged Windows binary (`OMP Desktop.exe`) MUST have the following Electr
 
 ## 3. Decision: Strict Shell Content Security Policy (`ARCH-06`)
 
-The desktop shell renderer (`src/renderer/index.html`) enforces a strict CSP both in `<meta http-equiv="Content-Security-Policy">` and via Main-process `session.defaultSession.webRequest.onHeadersReceived` (`src/main/shell-security.ts`, scoped exclusively to shell `file://` responses so isolated guest `WebContentsView` sessions remain unaffected):
+The desktop shell renderer (`src/renderer/index.html`) is served exclusively over `omp-shell://app/` on `session.defaultSession` (keeping `GrantFileProtocolExtraPrivileges: false` locked while allowing ES modules and `pdf.worker.min.mjs` inside `app.asar`) and enforces a strict CSP both in `<meta http-equiv="Content-Security-Policy">` and via Main-process `installShellProtocolAndCsp` (`src/main/shell-security.ts`, scoped exclusively to the default shell session so isolated guest `WebContentsView` sessions remain unaffected and blocked from `omp-shell://`):
 
 ```text
 default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; worker-src 'self' blob:; connect-src 'self';
