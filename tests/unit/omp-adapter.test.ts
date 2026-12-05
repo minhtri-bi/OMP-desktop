@@ -1270,8 +1270,8 @@ rl.on("line", (line) => {
     send({ type: "extension_ui_request", id: "form-live-1", method: "form", html: "<form><input name='env' value='prod'></form>" });
   } else if (msg.type === "follow_up") {
     followUp.push(msg.message);
-    send({ id: msg.id, type: "response", command: "follow_up", success: true });
     emitQueue();
+    send({ id: msg.id, type: "response", command: "follow_up", success: true });
   } else if (msg.type === "promote_queued_message") {
     const idx = followUp.indexOf(msg.message);
     const promoted = idx !== -1;
@@ -1279,19 +1279,19 @@ rl.on("line", (line) => {
       followUp.splice(idx, 1);
       steering.push(msg.message);
     }
-    send({ id: msg.id, type: "response", command: "promote_queued_message", success: true, data: { promoted } });
     emitQueue();
+    send({ id: msg.id, type: "response", command: "promote_queued_message", success: true, data: { promoted } });
   } else if (msg.type === "steer") {
     steering.push(msg.message);
-    send({ id: msg.id, type: "response", command: "steer", success: true });
     emitQueue();
+    send({ id: msg.id, type: "response", command: "steer", success: true });
   } else if (msg.type === "remove_queued_message") {
     const target = msg.queue === "steering" ? steering : followUp;
     const idx = target.indexOf(msg.message);
     const removed = idx !== -1;
     if (removed) target.splice(idx, 1);
-    send({ id: msg.id, type: "response", command: "remove_queued_message", success: true, data: { removed } });
     emitQueue();
+    send({ id: msg.id, type: "response", command: "remove_queued_message", success: true, data: { removed } });
   }
 });
 rl.on("close", () => process.exit(0));
@@ -1302,47 +1302,49 @@ rl.on("close", () => process.exit(0));
       const events: OmpAdapterEvent[] = [];
       adapter.onEvent((ev) => events.push(ev));
 
-      await adapter.start({
-        ompExecutablePath: process.execPath,
-        ompArgsPrefix: [script],
-        scope: { kind: "standalone", standaloneCwd: path.join(tmp, "standalone") },
-        approvalMode: "always-ask",
-        supportsFormDialog: true,
-        requireProtocolV2: true,
-        shutdownTimeoutMs: 2_000,
-      });
-
-      await adapter.followUp("check logs later");
-      const promoted = await adapter.promoteQueuedMessage("check logs later");
-      expect(promoted).toEqual({ promoted: true });
-
-      await adapter.steer("focus on tests");
-      const removed = await adapter.removeQueuedMessage("focus on tests", "steering");
-      expect(removed).toEqual({ removed: true });
-
-      expect(
-        events.some(
-          (e) =>
-            e.type === "config_update" &&
-            e.modelLabel === "anthropic/claude-sonnet-4-5" &&
-            e.thinkingLevel === "high",
-        ),
-      ).toBe(true);
-      expect(
-        events.some((e) => e.type === "dialog_request" && e.request.method === "form" && e.request.id === "form-live-1"),
-      ).toBe(true);
-      const queueEvents = events.filter((e) => e.type === "queue_update");
-      expect(queueEvents.length).toBeGreaterThanOrEqual(4);
-      const lastQueue = queueEvents[queueEvents.length - 1];
-      if (lastQueue?.type === "queue_update") {
-        expect(lastQueue.queue).toEqual({
-          steering: ["check logs later"],
-          followUp: [],
-          liveSteered: 0,
+      try {
+        await adapter.start({
+          ompExecutablePath: process.execPath,
+          ompArgsPrefix: [script],
+          scope: { kind: "standalone", standaloneCwd: path.join(tmp, "standalone") },
+          approvalMode: "always-ask",
+          supportsFormDialog: true,
+          requireProtocolV2: true,
+          shutdownTimeoutMs: 2_000,
         });
-      }
 
-      await adapter.dispose();
+        await adapter.followUp("check logs later");
+        const promoted = await adapter.promoteQueuedMessage("check logs later");
+        expect(promoted).toEqual({ promoted: true });
+
+        await adapter.steer("focus on tests");
+        const removed = await adapter.removeQueuedMessage("focus on tests", "steering");
+        expect(removed).toEqual({ removed: true });
+
+        expect(
+          events.some(
+            (e) =>
+              e.type === "config_update" &&
+              e.modelLabel === "anthropic/claude-sonnet-4-5" &&
+              e.thinkingLevel === "high",
+          ),
+        ).toBe(true);
+        expect(
+          events.some((e) => e.type === "dialog_request" && e.request.method === "form" && e.request.id === "form-live-1"),
+        ).toBe(true);
+        const queueEvents = events.filter((e) => e.type === "queue_update");
+        expect(queueEvents.length).toBeGreaterThanOrEqual(4);
+        const lastQueue = queueEvents[queueEvents.length - 1];
+        if (lastQueue?.type === "queue_update") {
+          expect(lastQueue.queue).toEqual({
+            steering: ["check logs later"],
+            followUp: [],
+            liveSteered: 0,
+          });
+        }
+      } finally {
+        await adapter.dispose();
+      }
     } finally {
       await removeDirWithRetry(tmp);
     }
