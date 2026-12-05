@@ -3,6 +3,7 @@ import path from "node:path";
 import type {
   ChatMessage,
   ChatThread,
+  ClearContextResult,
   OmpAdapterEvent,
   OmpDialogResponse,
   RuntimeDiagnostics,
@@ -248,6 +249,26 @@ export class OmpSessionRegistry {
       return { ok: false, error: "Prompt text cannot be empty." };
     }
 
+    if (trimmed === "/clear") {
+      if (this.activePromptByChatId.has(chatId) || this.startingAdaptersByChatId.has(chatId)) {
+        return {
+          ok: false,
+          error: "Cannot clear context while a turn or runtime startup is in progress.",
+        };
+      }
+      chat.composerDraft = "";
+      const userMessage: ChatMessage = {
+        messageId: `user-${Date.now()}-${chat.messages.length}`,
+        role: "user",
+        text: trimmed,
+        isRestoredMessage: false,
+      };
+      store.appendAndPersistChatMessage(chatId, userMessage);
+      this.deps.broadcastChatMessage(chatId, userMessage);
+      const res = await this.clearContext(chatId);
+      return res.ok ? { ok: true, agentInvoked: false } : { ok: false, error: res.error };
+    }
+
     const attempt: ActivePromptAttempt = {
       token: ++this.nextPromptToken,
       aborted: false,
@@ -298,6 +319,49 @@ export class OmpSessionRegistry {
         this.activePromptByChatId.delete(chatId);
       }
     }
+  }
+
+  async clearContext(chatId: string): Promise<ClearContextResult> {
+    const { store } = this.deps;
+    const chat = store.chats.get(chatId);
+    if (!chat) {
+      return { ok: false, error: "Unknown chat thread." };
+    }
+    if (this.activePromptByChatId.has(chatId) || this.startingAdaptersByChatId.has(chatId)) {
+      return {
+        ok: false,
+        code: "session_busy",
+        error: "Cannot clear context while a turn or runtime startup is in progress.",
+      };
+    }
+    let droppedCount = 0;
+    const readyAdapter = this.adaptersByChatId.get(chatId);
+    if (readyAdapter && readyAdapter.isRunning()) {
+      try {
+        const res = await readyAdapter.clearContext();
+        droppedCount = res.droppedCount;
+      } catch (err) {
+        const errCode =
+          err && typeof err === "object" && "code" in err && typeof err.code === "string"
+            ? err.code
+            : undefined;
+        return {
+          ok: false,
+          ...(errCode ? { code: errCode } : {}),
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }
+    const notice = store.appendAndPersistChatMessage(chatId, {
+      messageId: `sys-clear-${Date.now()}-${chat.messages.length}`,
+      role: "system",
+      text: `Context cleared (dropped ${droppedCount} runtime message(s)). Workspace binding and open tabs preserved.`,
+      isRestoredMessage: false,
+    });
+    if (notice) {
+      this.deps.broadcastChatMessage(chatId, notice);
+    }
+    return { ok: true, droppedCount };
   }
 
   async abortTurn(chatId: string): Promise<void> {

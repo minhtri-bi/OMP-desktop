@@ -941,10 +941,10 @@ const saveHistory = () => {
   }
 };
 
-// Emit ready before extension session_start confirmation (exact OMP v19.1.1 ordering)
+// Emit ready before extension session_start confirmation (exact OMP v19.4.4 ordering)
 send({
   type: "ready",
-  version: "19.1.1",
+  version: "19.4.4",
   protocolVersion: 1,
   supportedProtocolVersions: [1, 2],
   maxFrameBytes: 1048576,
@@ -1038,7 +1038,12 @@ rl.on("line", (line) => {
       queuedNegotiate = msg;
     }
   } else if (msg.type === "set_ask_dialog") {
-    send({ id: msg.id, type: "response", command: "set_ask_dialog", success: true });
+    send({ id: msg.id, type: "response", command: "set_ask_dialog", success: true, data: { enabled: msg.enabled === true } });
+  } else if (msg.type === "clear_context") {
+    const droppedCount = history.length;
+    history = [];
+    saveHistory();
+    send({ id: msg.id, type: "response", command: "clear_context", success: true, data: { droppedCount } });
   } else if (msg.type === "prompt" && msg.message === "/session info") {
     // Local command ack: explicit agentInvoked: false and NO prompt_result
     send({ id: msg.id, type: "response", command: "prompt", success: true, data: { agentInvoked: false } });
@@ -1350,6 +1355,30 @@ rl.on("close", () => process.exit(0));
       expect(secondExitCode).toBe(0);
       expect(fs.readFileSync(stateFilePath, "utf8")).toBe(stateBeforeSecondLaunch);
       expect(stateBeforeSecondLaunch).toContain("Resumed runtime context: historyLen=2, sawFalcon=true");
+
+      // ACC-14: /clear invokes clear_context without losing workspace binding or open preview tabs
+      await winRestarted.getByTestId("chat-link-link-source").click();
+      await expect(winRestarted.getByTestId("source-viewer")).toBeVisible();
+      await expect(winRestarted.getByTestId("source-viewer")).toContainText("WORKSPACE_A_HELLO_TS");
+
+      await winRestarted.getByTestId("composer-input").fill("/clear");
+      await winRestarted.getByTestId("composer-send-btn").click();
+      await expect(winRestarted.getByTestId("composer-abort-btn")).toBeHidden();
+      await expect(winRestarted.getByTestId("composer-send-btn")).toBeEnabled();
+      await expect(winRestarted.getByTestId("chat-transcript")).toContainText(
+        "Context cleared (dropped 4 runtime message(s)). Workspace binding and open tabs preserved.",
+      );
+      await expect(winRestarted.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-a");
+      await expect(winRestarted.getByTestId("source-viewer")).toBeVisible();
+      await expect(winRestarted.getByTestId("source-viewer")).toContainText("WORKSPACE_A_HELLO_TS");
+
+      await winRestarted.getByTestId("composer-input").fill("recall-context");
+      await winRestarted.getByTestId("composer-send-btn").click();
+      await expect(winRestarted.getByTestId("chat-transcript")).toContainText(
+        "Resumed runtime context: historyLen=0, sawFalcon=false",
+      );
+      const restartedDiag = await winRestarted.evaluate(() => window.ompDesktop.getDiagnostics());
+      expect(restartedDiag.ompVersion).toBe("19.4.4");
     } finally {
       await appRestarted.close();
     }

@@ -92,6 +92,22 @@ describe("OmpRuntimeAdapter child-process lifecycle", () => {
     return scriptPath;
   }
 
+  async function removeDirWithRetry(targetDir: string): Promise<void> {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try {
+        fs.rmSync(targetDir, { recursive: true, force: true });
+        return;
+      } catch (err) {
+        const code = err && typeof err === "object" && "code" in err ? String(err.code) : "";
+        if (code !== "EPERM" && code !== "EBUSY" && code !== "ENOTEMPTY") {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }
+    }
+    fs.rmSync(targetDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+
   it("detects pre-ready unconfigured model exit as NO_CONFIGURED_MODEL", async () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-adapter-unconf-"));
     try {
@@ -1092,6 +1108,7 @@ rl.on("close", () => process.exit(0));
       });
 
       expect(meta.negotiatedProtocolVersion).toBe(2);
+      expect(adapter.isAskDialogEnabled()).toBe(true);
       expect(observedDialogs).toEqual(["startup-select-1", "startup-ask-1"]);
 
       await adapter.dispose();
@@ -1108,6 +1125,115 @@ rl.on("close", () => process.exit(0));
       expect(receivedTypes.filter((t) => t === "extension_ui_response")).toHaveLength(2);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
+  it("detects OMP v19.4+ 'No models available.' pre-ready exit as NO_CONFIGURED_MODEL", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-adapter-unconf-v194-"));
+    try {
+      const script = writeMockOmpScript(
+        tmp,
+        "fake-omp-unconf-v194",
+        `process.stderr.write("No models available.\\n"); process.exit(1);`,
+      );
+      const adapter = new OmpRuntimeAdapter();
+      const events: OmpAdapterEvent[] = [];
+      adapter.onEvent((e) => events.push(e));
+
+      await expect(
+        adapter.start({
+          ompExecutablePath: process.execPath,
+          ompArgsPrefix: [script],
+          scope: { kind: "standalone", standaloneCwd: path.join(tmp, "standalone") },
+          approvalMode: "always-ask",
+          requireProtocolV2: true,
+          shutdownTimeoutMs: 2_000,
+        }),
+      ).rejects.toThrow(/no default model/i);
+
+      expect(
+        events.some((e) => e.type === "transport_error" && e.code === "NO_CONFIGURED_MODEL"),
+      ).toBe(true);
+    } finally {
+      await removeDirWithRetry(tmp);
+    }
+  });
+
+  it("clears retained messages via clear_context RPC and propagates session_busy error code", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-adapter-clear-"));
+    try {
+      const script = writeMockOmpScript(
+        tmp,
+        "fake-omp-clear",
+        `
+const readline = require("node:readline");
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+
+let history = [
+  { role: "user", text: "first" },
+  { role: "assistant", text: "second" },
+];
+let busy = false;
+
+send({
+  type: "ready",
+  version: "19.4.4",
+  protocolVersion: 1,
+  supportedProtocolVersions: [1, 2],
+  maxFrameBytes: 1048576,
+  maxReassembledFrameBytes: 67108864,
+  supportsBashExcludeFromContext: true,
+});
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "set_ask_dialog") {
+    send({ id: msg.id, type: "response", command: "set_ask_dialog", success: true, data: { enabled: msg.enabled === true } });
+  } else if (msg.type === "negotiate_protocol") {
+    send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
+    send({ type: "message_end", message: { role: "assistant", text: "retained-before-clear" } });
+  } else if (msg.type === "clear_context") {
+    if (busy) {
+      send({ id: msg.id, type: "response", command: "clear_context", success: false, code: "session_busy", error: "Session is streaming" });
+      return;
+    }
+    const droppedCount = history.length;
+    history = [];
+    busy = true;
+    send({ id: msg.id, type: "response", command: "clear_context", success: true, data: { droppedCount } });
+  }
+});
+rl.on("close", () => process.exit(0));
+        `,
+      );
+
+      const adapter = new OmpRuntimeAdapter();
+      const meta = await adapter.start({
+        ompExecutablePath: process.execPath,
+        ompArgsPrefix: [script],
+        scope: { kind: "standalone", standaloneCwd: path.join(tmp, "standalone") },
+        approvalMode: "always-ask",
+        supportsAskDialog: true,
+        requireProtocolV2: true,
+        shutdownTimeoutMs: 2_000,
+      });
+
+      expect(meta.ompVersion).toBe("19.4.4");
+      expect(adapter.isAskDialogEnabled()).toBe(true);
+      expect(adapter.getRetainedMessages()).toHaveLength(1);
+
+      const cleared = await adapter.clearContext();
+      expect(cleared).toEqual({ droppedCount: 2 });
+      expect(adapter.getRetainedMessages()).toHaveLength(0);
+
+      await expect(adapter.clearContext()).rejects.toMatchObject({
+        code: "session_busy",
+      });
+
+      await adapter.dispose();
+    } finally {
+      await removeDirWithRetry(tmp);
     }
   });
 });

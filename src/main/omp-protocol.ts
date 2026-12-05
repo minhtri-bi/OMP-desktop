@@ -42,7 +42,7 @@ export function parseReadyMetadata(
   return {
     ok: true,
     metadata: {
-      ompVersion: typeof frame.version === "string" ? frame.version : "19.1.1",
+      ompVersion: typeof frame.version === "string" ? frame.version : "19.4.4",
       negotiatedProtocolVersion: 2,
       maxFrameBytes,
       maxReassembledFrameBytes,
