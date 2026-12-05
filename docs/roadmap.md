@@ -1,6 +1,6 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #11) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #12) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
@@ -17,8 +17,8 @@ flowchart LR
     S0["Stages 0-2\nHarness, ADRs, MVP,\nLive OMP (PR #1-#6) ✅"]
     S25A["Stage 2.5A\nHarness v2.1 Sensors\n& Devin Gate ✅"]
     S25B["Stage 2.5B\nShell Modularization\n(PR #7) ✅"]
-    S3["Stage 3\nWorkspace Dev Loop\n(3A-3C ✅, 3D Active) 🔜"]
-    S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees"]
+    S3["Stage 3\nWorkspace Dev Loop\n(PR #8-#12) ✅"]
+    S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees\n(Slice 4A Active) 🔜"]
     S5["Stage 5\nVisible Browser Pro &\nNative Host Tools"]
     S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
 
@@ -40,12 +40,13 @@ flowchart LR
 | **Stage 3 / Slice 3A — Quick File Search, Watcher & Cross-Project Folder Links** | PR #8 (`95b63a8`), PR #9 (`9bf4e6e`) | Resolved cross-project folder-link UX in [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md), froze [`docs/contracts/workspace-editor-and-diff.md`](contracts/workspace-editor-and-diff.md), shipped `Ctrl+P` Quick File Search (including `WebContentsView` focus interception & airspace restore), recursive workspace `FSWatcher` with live Explorer sync and non-destructive `Changed on disk` reload, scoped cross-project folder popover, and hardened TOCTOU/allowlist containment. |
 | **Stage 3 / Slice 3B — CodeMirror 6 Code Editor, Atomic Save & Conflict Resolution** | PR #10 (`2cd194d`) | Upgraded source preview to CodeMirror 6 with syntax highlighting, per-tab cached `EditorState` & CRLF/LF preservation, `Ctrl+S` Save / Revert, validated Main-process atomic `.tmp` writes (`omp-desktop:write-source`) with `mtimeMs` + SHA-256 `contentHash` conflict detection (`Reload from Disk` / `Overwrite Disk`), read-only standalone/truncated guards, and `ACC-09` unit + Electron E2E tests. |
 | **Stage 3 / Slice 3C — Git Changed-Files Review Rail & Inline Diff** | PR #11 (`94058b9`) | Added read-only Main Git service (`execFile("git")` with `--`, `GIT_CEILING_DIRECTORIES`, `GIT_OPTIONAL_LOCKS=0`, `-z` status, `512 KiB` diff cap), owning-chat `Changes` sidebar rail (`ACC-10`, isolated from Explorer workspace switching & disabled in standalone chats), declarative zero-`innerHTML` inline diff tabs, composer-only review comment insertion (`ACC-08`), and unit + Electron E2E coverage. |
+| **Stage 3 / Slice 3D — Integrated Windows Terminal** | PR #12 (`a3a28e8`) | Froze [`docs/contracts/terminal-pty.md`](contracts/terminal-pty.md), added zero-native-addon `Win32JobObject`-supervised PowerShell terminal manager (`terminal-manager.ts`, `terminal-ipc.ts`, `terminal-ansi.ts`), declarative ANSI SGR terminal tab (`+ Terminal` disabled in standalone chats), and real Windows Electron `ACC-11` zero-orphan-process proof (70 unit tests, 7 E2E tests). |
 
 ---
 
 ## Active & Upcoming Stages
 
-### Stage 3 — Workspace Dev Loop (Search, Editor, Git Diff, ConPTY Terminal)
+### Stage 3 — Workspace Dev Loop (Search, Editor, Git Diff, ConPTY Terminal) *(DONE — PR #8–#12)*
 - **Goal:** Complete the *Ask → Inspect → Edit → Diff → Run → Review* workspace cycle without compromising workspace containment or process isolation.
 - **Contracts:**
   - [`docs/contracts/workspace-editor-and-diff.md`](contracts/workspace-editor-and-diff.md) *(Frozen v1.0)*: workspace-contained search & file watching, validated workspace-contained saves, atomic writes, external modification conflict detection (when OMP edits an open file), and read-only Git status/diff inspection.
@@ -54,7 +55,7 @@ flowchart LR
   1. **Slice 3A — Quick File Search (`Ctrl+P`), File Watcher & Cross-Project Folder-Link Resolution *(DONE — PR #8 `95b63a8`, PR #9 `9bf4e6e`)*:** Closed the remaining open UX item in [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md) and shipped workspace-scoped file search, live file watching, and cross-project scoped folder popovers.
   2. **Slice 3B — Code Editor (CodeMirror 6) in Shared Tab Strip *(DONE — PR #10 `2cd194d`)*:** Upgraded the source viewer to an editable CodeMirror 6 buffer with syntax highlighting, Save/Revert, atomic workspace writes, external change conflict banner, and preserved case-insensitive tab deduplication (`ACC-02`).
   3. **Slice 3C — Git Changed-Files Review Rail & Inline Diff *(DONE — PR #11 `94058b9`)*:** Shipped working-tree changed files scoped to the owning workspace, inline hunks, and targeted composer review comments (`ACC-10`).
-  4. **Slice 3D — Integrated Windows Terminal *(Active Slice — `work/stage3d-terminal`)*:** Project-scoped terminal tab supervised under the Win32 Job Object (`ACC-11`).
+  4. **Slice 3D — Integrated Windows Terminal *(DONE — PR #12 `a3a28e8`)*:** Project-scoped terminal tab supervised under the Win32 Job Object (`ACC-11`).
 - **New acceptance tests:**
   - `ACC-09`: Editor save stays inside canonical workspace root (rejects symlink/path escapes) and surfaces external disk edits from OMP cleanly.
   - `ACC-10`: Git diff rail reflects Workspace A changes even when sidebar switches to Workspace B; standalone chat exposes zero Git repository state.
@@ -65,9 +66,9 @@ flowchart LR
 ### Stage 4 — OMP `v19.4+` Runtime Upgrade, Safe Form Parser & Worktree Mission Control
 - **Goal:** Track upstream `can1357/oh-my-pi` advances without duplicating agent state, and add first-class parallel worktree session management.
 - **Contracts to update first (`contract-first` + `agent-reach` upstream verification):**
-  - Update [`docs/decisions/omp-runtime.md`](decisions/omp-runtime.md) and [`docs/contracts/omp-adapter.md`](contracts/omp-adapter.md) (`v1.1`) for the target OMP release (`v19.4.0+`, verified SHA-256).
+  - Updated [`docs/decisions/omp-runtime.md`](decisions/omp-runtime.md) and [`docs/contracts/omp-adapter.md`](contracts/omp-adapter.md) (`v1.1`) for pinned OMP `v19.4.4` (verified SHA-256).
 - **Independent worktree slices:**
-  1. **Slice 4A — Pinned OMP `v19.4+` Upgrade & Startup Ordering:** Bump pinned OMP release + SHA-256 in CI and ADR; send `set_ask_dialog` immediately after `ready` so `session_start` hooks support structured Ask; add `clear_context` RPC support and probe coverage.
+  1. **Slice 4A — Pinned OMP `v19.4.4` Upgrade & Startup Ordering *(Active Slice — `work/stage4a-omp-upgrade`)*:** Bump pinned OMP release + SHA-256 in CI and ADR; send `set_ask_dialog` immediately after `ready` so `session_start` hooks support structured Ask; add `clear_context` RPC support, `/clear` command, and probe/E2E (`ACC-14`) coverage.
   2. **Slice 4B — Session Controls & Declarative `<form>` Parser:** Model/thinking/approval status bar (read via RPC `get_state`), queued message steering (`steer`/`followUp`/`remove`/`promote`), `/clear` button via `clear_context`, and an allowlisted AST/DOM declarative renderer for `extension_ui_request (method: "form")` (zero `innerHTML`).
   3. **Slice 4C — Multi-Session & Git Worktree Mission Control:** Live status badges across parallel project chats (`Idle` / `Streaming` / `Waiting for Approval`) and one-click creation of isolated `.worktrees/` project sessions.
 - **New acceptance tests:**
@@ -105,6 +106,6 @@ Checked against upstream `can1357/oh-my-pi` and peer GUIs at the start of Stage 
 
 | Signal | Source | Architectural Action in OMP Desktop |
 | --- | --- | --- |
-| Upstream `oh-my-pi` moved from `v19.1.1` → `v19.4.0` | `can1357/oh-my-pi` releases & `docs/rpc.md` | Keep `v19.1.1` stable through Gate 0 & Stage 2.5; schedule `v19.4+` upgrade (`clear_context`, `session_start` `set_ask_dialog`, `set_host_tools`) for Stage 4A/5B. |
+| Upstream `oh-my-pi` moved from `v19.1.1` → `v19.4.4` | `can1357/oh-my-pi` releases & `docs/rpc.md` | Kept `v19.1.1` stable through Stage 3; bumping to pinned `v19.4.4` (`clear_context`, `session_start` `set_ask_dialog`, `No models available.` stderr handling) in Slice 4A and scheduling `set_host_tools` for Slice 5B. |
 | Official `Tern` GUI is macOS-only / closed beta | Community reports (`r/PiCodingAgent`) | Double down on Windows-first quality, ConPTY, Win32 Job Objects, and Windows path security. |
 | `OmpDeck` focuses on Rust/egui TSP TUI fidelity; `Pi Desktop` focuses on multi-engine IDE tools | `lavinhoque33/omp-deck`, `pi-desktop.com` | Adopt the best dev-loop ergonomics (CodeMirror 6, Git diff review rail, worktree mission control) while protecting OMP Desktop's unique Antigravity-grade isolated HTML/PDF/Browser side pane. |
