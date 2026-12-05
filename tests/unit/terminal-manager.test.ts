@@ -103,7 +103,7 @@ describe("TerminalSessionManager (ACC-11)", () => {
       const escapedPidFile = pidFile.replace(/'/g, "''");
       const cmd =
         `Write-Output ('TERM_CWD=' + (Get-Location).Path); ` +
-        `$p = Start-Process -FilePath '${nodeExe}' -ArgumentList '-e','setInterval(() => {}, 1000)' -PassThru -WindowStyle Hidden; ` +
+        `$p = Start-Process -FilePath '${nodeExe}' -ArgumentList '-e','setInterval(()=>{},1000)' -PassThru -WindowStyle Hidden; ` +
         `Set-Content -Path '${escapedPidFile}' -Value $p.Id; ` +
         `Write-Output ('GRANDCHILD_PID=' + $p.Id)\r\n`;
       expect(manager.writeInput(created.sessionId, cmd).ok).toBe(true);

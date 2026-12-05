@@ -25,7 +25,9 @@ export function renderTabStrip(ctx: ShellContext): void {
           ? "web"
           : tab.kind === "git-diff"
             ? "diff"
-            : tab.kind;
+            : tab.kind === "terminal"
+              ? "term"
+              : tab.kind;
 
     const label = document.createElement("span");
     label.textContent = tab.title;

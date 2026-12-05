@@ -41,6 +41,14 @@ import {
 import { renderChatList, renderWorkspaces } from "./views/sidebar";
 import { SourceEditorController } from "./views/source-editor";
 import { renderTabStrip } from "./views/tab-strip";
+import {
+  clearTerminalTab,
+  handleTerminalExit,
+  handleTerminalOutput,
+  killTerminalTab,
+  openTerminalTab,
+  restartTerminalTab,
+} from "./views/terminal-pane";
 
 const api = window.ompDesktop;
 const state = createShellState();
@@ -71,6 +79,10 @@ const ctx: ShellContext = {
   renderActiveChat: () => renderActiveChat(ctx),
   openFileReference: (params) => openFileReference(ctx, params),
   openBrowserTab: (initialUrl) => openBrowserTab(ctx, initialUrl),
+  openTerminalTab: () => openTerminalTab(ctx),
+  restartTerminalTab: (tabKey) => restartTerminalTab(ctx, tabKey),
+  clearTerminalTab: (tabKey) => clearTerminalTab(ctx, tabKey),
+  killTerminalTab: (tabKey) => killTerminalTab(ctx, tabKey),
   renderTabStrip: () => renderTabStrip(ctx),
   renderBreadcrumbs: (tab) => renderBreadcrumbs(ctx, tab),
   renderToolbar: (tab) => renderToolbar(ctx, tab),
@@ -175,6 +187,10 @@ els.newProjectChatBtn.addEventListener("click", async () => {
   ctx.clearError();
   ctx.renderChatList();
   ctx.renderActiveChat();
+});
+
+els.newTerminalTabBtn.addEventListener("click", async () => {
+  await ctx.openTerminalTab();
 });
 
 els.newBrowserTabBtn.addEventListener("click", async () => {
@@ -305,6 +321,12 @@ async function boot(): Promise<void> {
   });
   api.onQuickSearchRequested(() => {
     void ctx.openQuickSearch();
+  });
+  api.onTerminalOutput((event) => {
+    handleTerminalOutput(ctx, event);
+  });
+  api.onTerminalExit((event) => {
+    handleTerminalExit(ctx, event);
   });
 
   const bootstrap = await api.getBootstrap();

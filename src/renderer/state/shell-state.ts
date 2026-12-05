@@ -19,15 +19,27 @@ declare global {
   }
 }
 
+export interface TerminalScrollbackLine {
+  stream: "stdout" | "stderr" | "input" | "system";
+  text: string;
+}
+
 export interface OpenTab {
   tabKey: string;
-  kind: "pdf" | "source" | "git-diff" | "html-isolated-browser" | "browser";
+  kind: "pdf" | "source" | "git-diff" | "terminal" | "html-isolated-browser" | "browser";
   title: string;
   descriptor?: ResolvedPreviewDescriptor;
   owningBinding?: ChatWorkspaceBinding;
   sourceData?: SourceFileContent;
   gitDiffData?: WorkspaceGitDiff;
   gitRelativePath?: string;
+  terminalSessionId?: string | null;
+  terminalShellLabel?: string;
+  terminalLines?: TerminalScrollbackLine[];
+  terminalRunning?: boolean;
+  terminalExitCode?: number | null;
+  terminalHistory?: string[];
+  terminalHistoryIdx?: number;
   draftContent?: string;
   dirty?: boolean;
   saving?: boolean;
@@ -78,11 +90,13 @@ export interface ShellElements {
   sourceConflictBannerEl: HTMLElement;
   sourceViewerEl: HTMLElement;
   gitDiffViewerEl: HTMLElement;
+  terminalViewerEl: HTMLElement;
   pdfViewerEl: HTMLElement;
   pdfCanvasEl: HTMLCanvasElement;
   isolatedViewHostEl: HTMLElement;
   quickSearchBtn: HTMLElement;
   openFolderBtn: HTMLElement;
+  newTerminalTabBtn: HTMLButtonElement;
   newBrowserTabBtn: HTMLElement;
   quickSearchModalEl: HTMLElement;
   scopedFolderModalEl: HTMLElement;
@@ -144,6 +158,10 @@ export interface ShellContext {
   renderActiveChat: () => void;
   openFileReference: (params: OpenFileReferenceParams) => Promise<void>;
   openBrowserTab: (initialUrl?: string) => Promise<void>;
+  openTerminalTab: () => Promise<void>;
+  restartTerminalTab: (tabKey: string) => Promise<void>;
+  clearTerminalTab: (tabKey: string) => void;
+  killTerminalTab: (tabKey: string) => Promise<void>;
   renderTabStrip: () => void;
   renderBreadcrumbs: (tab: OpenTab) => void;
   renderToolbar: (tab: OpenTab) => void;
@@ -220,11 +238,13 @@ export function queryShellElements(): ShellElements {
     sourceConflictBannerEl: document.getElementById("source-conflict-banner")!,
     sourceViewerEl: document.getElementById("source-viewer")!,
     gitDiffViewerEl: document.getElementById("git-diff-viewer")!,
+    terminalViewerEl: document.getElementById("terminal-viewer")!,
     pdfViewerEl: document.getElementById("pdf-viewer")!,
     pdfCanvasEl: document.getElementById("pdf-canvas") as HTMLCanvasElement,
     isolatedViewHostEl: document.getElementById("isolated-view-host")!,
     quickSearchBtn: document.getElementById("quick-search-btn")!,
     openFolderBtn: document.getElementById("open-folder-btn")!,
+    newTerminalTabBtn: document.getElementById("new-terminal-tab-btn") as HTMLButtonElement,
     newBrowserTabBtn: document.getElementById("new-browser-tab-btn")!,
     quickSearchModalEl: document.getElementById("quick-search-modal")!,
     scopedFolderModalEl: document.getElementById("scoped-folder-modal")!,
