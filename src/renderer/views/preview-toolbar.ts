@@ -266,6 +266,60 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
     return;
   }
 
+  if (tab.kind === "terminal") {
+    const left = document.createElement("div");
+    left.className = "toolbar-group";
+
+    const wsName =
+      tab.owningBinding?.kind === "project" ? tab.owningBinding.workspaceDisplayName : "workspace";
+    const info = document.createElement("span");
+    info.className = "toolbar-label";
+    info.textContent = `${wsName} · ${tab.terminalShellLabel ?? "Shell"}`;
+
+    const status = document.createElement("span");
+    status.className = tab.terminalRunning ? "dirty-badge" : "readonly-badge";
+    status.dataset.testid = "terminal-status";
+    status.textContent = tab.terminalRunning
+      ? "Running"
+      : `Exited (${tab.terminalExitCode ?? 0})`;
+    left.append(info, status);
+
+    const right = document.createElement("div");
+    right.className = "toolbar-group";
+
+    const clearBtn = document.createElement("button");
+    clearBtn.type = "button";
+    clearBtn.className = "btn btn-subtle";
+    clearBtn.dataset.testid = "terminal-clear-btn";
+    clearBtn.textContent = "Clear";
+    clearBtn.addEventListener("click", () => {
+      ctx.clearTerminalTab(tab.tabKey);
+    });
+
+    const restartBtn = document.createElement("button");
+    restartBtn.type = "button";
+    restartBtn.className = "btn btn-subtle";
+    restartBtn.dataset.testid = "terminal-restart-btn";
+    restartBtn.textContent = "Restart";
+    restartBtn.addEventListener("click", () => {
+      void ctx.restartTerminalTab(tab.tabKey);
+    });
+
+    const killBtn = document.createElement("button");
+    killBtn.type = "button";
+    killBtn.className = "btn btn-danger";
+    killBtn.dataset.testid = "terminal-kill-btn";
+    killBtn.textContent = "Kill";
+    killBtn.disabled = !tab.terminalRunning;
+    killBtn.addEventListener("click", () => {
+      void ctx.killTerminalTab(tab.tabKey);
+    });
+
+    right.append(clearBtn, restartBtn, killBtn);
+    els.previewToolbarEl.append(left, right);
+    return;
+  }
+
   if (tab.kind === "html-isolated-browser") {
     const left = document.createElement("div");
     left.className = "toolbar-group";

@@ -666,6 +666,110 @@ test("Slice 3C (ACC-10): Git Changed-Files review rail follows owning workspace,
   expect(diagnostics.attachmentUploadCount).toBe(0);
 });
 
+test("Slice 3D (ACC-11): Project-scoped terminal executes in owning workspace, disables in standalone chat, and leaves zero orphaned grandchild processes on app close", async () => {
+  // 1. Standalone chat disables + Terminal button
+  await page.getByTestId("chat-item-chat-standalone-default").click();
+  await expect(page.getByTestId("new-terminal-tab-btn")).toBeDisabled();
+
+  // 2. Project chat enables + Terminal and executes inside Workspace A even when sidebar Explorer shows Workspace B
+  await page.getByTestId("chat-item-chat-restored-workspace-a-001").click();
+  await expect(page.getByTestId("new-terminal-tab-btn")).toBeEnabled();
+  await page.getByTestId("new-terminal-tab-btn").click();
+  await expect(page.getByTestId("terminal-viewer")).toBeVisible();
+  await expect(page.getByTestId("terminal-status")).toHaveText("Running");
+
+  const cwdCmd =
+    process.platform === "win32"
+      ? "Write-Output ('E2E_TERM_CWD=' + (Get-Location).Path)"
+      : 'echo "E2E_TERM_CWD=$(pwd)"';
+  await page.getByTestId("terminal-input").fill(cwdCmd);
+  await page.getByTestId("terminal-send-btn").click();
+  await expect(page.locator('[data-testid="terminal-output"] .terminal-line-stdout')).toContainText(
+    ["E2E_TERM_CWD="],
+    { timeout: 8_000 },
+  );
+  await expect(page.locator('[data-testid="terminal-output"] .terminal-line-stdout')).toContainText(
+    [/workspace-a/i],
+  );
+
+  await page.getByTestId("terminal-kill-btn").click();
+  await expect(page.getByTestId("terminal-status")).toContainText("Exited");
+
+  // ACC-08 preserved
+  const diagnostics = await page.evaluate(() => window.ompDesktop.getDiagnostics());
+  expect(diagnostics.promptRequestCount).toBe(0);
+  expect(diagnostics.attachmentUploadCount).toBe(0);
+
+  // 3. ACC-11: Closing Electron while a terminal grandchild process is running leaves zero orphans on Windows
+  const acc11Dir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-acc11-"));
+  const acc11UserData = path.join(acc11Dir, "user-data");
+  fs.mkdirSync(acc11UserData, { recursive: true });
+  const pidFile = path.join(acc11Dir, "grandchild.pid");
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const termApp = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: fixtureCopyRoot,
+      OMP_DESKTOP_USER_DATA: acc11UserData,
+    },
+  });
+
+  let grandchildPid = 0;
+  try {
+    const termWin = await termApp.firstWindow();
+    await termWin.waitForLoadState("domcontentloaded");
+    await expect(termWin.getByTestId("active-chat-title")).toHaveText("Restored Workspace A Chat");
+
+    await termWin.getByTestId("new-terminal-tab-btn").click();
+    await expect(termWin.getByTestId("terminal-status")).toHaveText("Running");
+
+    const spawnCmd =
+      process.platform === "win32"
+        ? `$p = Start-Process -FilePath '${process.execPath.replace(/'/g, "''")}' -ArgumentList '-e','setInterval(()=>{},1000)' -PassThru -WindowStyle Hidden; Set-Content -Path '${pidFile.replace(/'/g, "''")}' -Value $p.Id; Write-Output ('ACC11_GC=' + $p.Id)`
+        : `"${process.execPath}" -e "setInterval(() => {}, 1000)" & echo $! > "${pidFile}"; echo "ACC11_GC=$(cat "${pidFile}")"`;
+
+    await termWin.getByTestId("terminal-input").fill(spawnCmd);
+    await termWin.getByTestId("terminal-send-btn").click();
+    await expect(
+      termWin.locator('[data-testid="terminal-output"] .terminal-line-stdout'),
+    ).toContainText([/ACC11_GC=\d+/], {
+      timeout: 8_000,
+    });
+
+    grandchildPid = Number.parseInt(fs.readFileSync(pidFile, "utf8").trim(), 10);
+    expect(Number.isInteger(grandchildPid) && grandchildPid > 0).toBe(true);
+    // Confirm grandchild is LIVE before app close
+    expect(() => process.kill(grandchildPid, 0)).not.toThrow();
+  } finally {
+    await termApp.close();
+  }
+
+  // Wait up to 4s and verify the grandchild process is DEAD (ESRCH)
+  let alive = true;
+  const deadline = Date.now() + 4_000;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(grandchildPid, 0);
+      await new Promise((r) => setTimeout(r, 80));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ESRCH") {
+        alive = false;
+        break;
+      }
+      break;
+    }
+  }
+  expect(alive).toBe(false);
+
+  fs.rmSync(acc11Dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+});
+
 test("Open Folder creates a bound project chat and displays OMP replies via onOmpEvent", async () => {
   const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-omp-"));
   const openedFolder = path.join(stubDir, "opened-project");

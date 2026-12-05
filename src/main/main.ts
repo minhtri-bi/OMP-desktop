@@ -1,14 +1,22 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow } from "electron";
-import type { ChatMessage, OmpAdapterEvent, WorkspaceFsChangeEvent } from "../shared/contracts";
+import type {
+  ChatMessage,
+  OmpAdapterEvent,
+  TerminalExitEvent,
+  TerminalOutputEvent,
+  WorkspaceFsChangeEvent,
+} from "../shared/contracts";
 import { MainAppStore } from "./app-store";
 import { registerGitIpcHandlers } from "./ipc/git-ipc";
 import { registerOmpIpcHandlers } from "./ipc/omp-ipc";
 import { registerPreviewIpcHandlers } from "./ipc/preview-ipc";
+import { registerTerminalIpcHandlers } from "./ipc/terminal-ipc";
 import { registerWorkspaceIpcHandlers } from "./ipc/workspace-ipc";
 import { IsolatedPreviewManager, registerPreviewProtocolScheme } from "./preview-manager";
 import { OmpSessionRegistry } from "./session-registry";
+import { TerminalSessionManager } from "./terminal-manager";
 import { WorkspaceWatcherManager } from "./workspace-watcher";
 
 // Must be called synchronously BEFORE app.whenReady()
@@ -47,7 +55,24 @@ function sendWorkspaceFsChanged(event: WorkspaceFsChangeEvent): void {
   }
 }
 
+function sendTerminalOutput(event: TerminalOutputEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("omp-desktop:terminal-output", event);
+  }
+}
+
+function sendTerminalExit(event: TerminalExitEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("omp-desktop:terminal-exit", event);
+  }
+}
+
 const workspaceWatcher = new WorkspaceWatcherManager(sendWorkspaceFsChanged);
+const terminalManager = new TerminalSessionManager({
+  store,
+  onOutput: sendTerminalOutput,
+  onExit: sendTerminalExit,
+});
 
 const sessionRegistry = new OmpSessionRegistry({
   store,
@@ -73,6 +98,9 @@ function registerIpcHandlers(): void {
   });
   registerGitIpcHandlers({
     store,
+  });
+  registerTerminalIpcHandlers({
+    terminalManager,
   });
 }
 
@@ -155,6 +183,7 @@ if (!hasSingleInstanceLock) {
     quitPhase = "disposing";
     store.persistState();
     workspaceWatcher.disposeAll();
+    terminalManager.disposeAll();
     previewManager?.disposeAll();
     void sessionRegistry.disposeAll().finally(() => {
       quitPhase = "ready";

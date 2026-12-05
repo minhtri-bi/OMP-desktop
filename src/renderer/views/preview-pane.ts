@@ -6,6 +6,7 @@ import {
   type ShellContext,
 } from "../state/shell-state";
 import { renderGitDiffContent } from "./git-diff-viewer";
+import { renderTerminalTab } from "./terminal-pane";
 
 function computeSourceReadOnlyReason(
   owningBinding: ChatWorkspaceBinding,
@@ -340,6 +341,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
     ctx.renderConflictBanner(undefined);
     els.sourceViewerEl.classList.add("hidden");
     els.gitDiffViewerEl.classList.add("hidden");
+    els.terminalViewerEl.classList.add("hidden");
     els.pdfViewerEl.classList.add("hidden");
     els.isolatedViewHostEl.classList.add("hidden");
     els.previewEmptyEl.classList.remove("hidden");
@@ -354,6 +356,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
   if (tab.kind === "source") {
     await api.hideIsolatedViews();
     els.gitDiffViewerEl.classList.add("hidden");
+    els.terminalViewerEl.classList.add("hidden");
     els.pdfViewerEl.classList.add("hidden");
     els.isolatedViewHostEl.classList.add("hidden");
     els.sourceViewerEl.classList.remove("hidden");
@@ -364,6 +367,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
   if (tab.kind === "git-diff") {
     await api.hideIsolatedViews();
     els.sourceViewerEl.classList.add("hidden");
+    els.terminalViewerEl.classList.add("hidden");
     els.pdfViewerEl.classList.add("hidden");
     els.isolatedViewHostEl.classList.add("hidden");
     els.gitDiffViewerEl.classList.remove("hidden");
@@ -371,10 +375,22 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
     return;
   }
 
+  if (tab.kind === "terminal") {
+    await api.hideIsolatedViews();
+    els.sourceViewerEl.classList.add("hidden");
+    els.gitDiffViewerEl.classList.add("hidden");
+    els.pdfViewerEl.classList.add("hidden");
+    els.isolatedViewHostEl.classList.add("hidden");
+    els.terminalViewerEl.classList.remove("hidden");
+    renderTerminalTab(ctx, tab);
+    return;
+  }
+
   if (tab.kind === "pdf") {
     await api.hideIsolatedViews();
     els.sourceViewerEl.classList.add("hidden");
     els.gitDiffViewerEl.classList.add("hidden");
+    els.terminalViewerEl.classList.add("hidden");
     els.isolatedViewHostEl.classList.add("hidden");
     els.pdfViewerEl.classList.add("hidden");
     await pdfController.destroy();
@@ -403,6 +419,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
   if (tab.kind === "html-isolated-browser" || tab.kind === "browser") {
     els.sourceViewerEl.classList.add("hidden");
     els.gitDiffViewerEl.classList.add("hidden");
+    els.terminalViewerEl.classList.add("hidden");
     els.pdfViewerEl.classList.add("hidden");
     delete els.isolatedViewHostEl.dataset.viewReady;
     els.isolatedViewHostEl.classList.remove("hidden");
@@ -432,6 +449,9 @@ export async function closeTab(ctx: ShellContext, tabKey: string): Promise<void>
   const [removed] = state.openTabs.splice(idx, 1);
   if (removed && removed.kind === "source") {
     ctx.sourceEditor.disposeTab(tabKey);
+  }
+  if (removed && removed.kind === "terminal" && removed.terminalSessionId) {
+    await api.killTerminalSession(removed.terminalSessionId);
   }
   if (removed && (removed.kind === "html-isolated-browser" || removed.kind === "browser")) {
     await api.closeIsolatedView(tabKey);

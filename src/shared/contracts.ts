@@ -314,6 +314,40 @@ export interface WorkspaceGitDiff {
   error?: string;
 }
 
+export type TerminalCreateErrorCode =
+  | "OUT_OF_WORKSPACE"
+  | "STANDALONE_DISABLED"
+  | "SESSION_LIMIT_REACHED"
+  | "JOB_SUPERVISION_FAILED"
+  | "SPAWN_FAILED";
+
+export type TerminalCreateResult =
+  | {
+      ok: true;
+      sessionId: string;
+      workspaceId: string;
+      workspaceDisplayName: string;
+      canonicalCwd: string;
+      shellLabel: string;
+    }
+  | {
+      ok: false;
+      code: TerminalCreateErrorCode;
+      message: string;
+    };
+
+export interface TerminalOutputEvent {
+  sessionId: string;
+  stream: "stdout" | "stderr";
+  data: string;
+}
+
+export interface TerminalExitEvent {
+  sessionId: string;
+  exitCode: number | null;
+  signal: string | null;
+}
+
 export interface WorkspaceDescriptor {
   workspaceId: string;
   workspaceRoot: string;
@@ -381,6 +415,10 @@ export interface DesktopBridgeApi {
   searchWorkspaceFiles(workspaceId: string, query: string, limit?: number): Promise<WorkspaceSearchResult | null>;
   getWorkspaceGitStatus(workspaceId: string): Promise<WorkspaceGitStatus | null>;
   getWorkspaceGitDiff(workspaceId: string, relativePath: string): Promise<WorkspaceGitDiff | null>;
+  createTerminalSession(workspaceId: string, cols?: number, rows?: number): Promise<TerminalCreateResult>;
+  writeTerminalInput(sessionId: string, data: string): Promise<{ ok: boolean; error?: string }>;
+  resizeTerminal(sessionId: string, cols: number, rows: number): Promise<{ ok: boolean }>;
+  killTerminalSession(sessionId: string): Promise<void>;
   resolveAndOpenLink(request: MessageFileLinkRequest): Promise<PathResolutionResult>;
   readSourceFile(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<SourceFileContent>;
   writeSourceFile(request: WriteSourceFileRequest): Promise<WriteSourceFileResult>;
@@ -412,4 +450,6 @@ export interface DesktopBridgeApi {
   onOmpEvent(listener: (event: { chatId: string; event: OmpAdapterEvent }) => void): () => void;
   onWorkspaceFsChanged(listener: (event: WorkspaceFsChangeEvent) => void): () => void;
   onQuickSearchRequested(listener: () => void): () => void;
+  onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
+  onTerminalExit(listener: (event: TerminalExitEvent) => void): () => void;
 }

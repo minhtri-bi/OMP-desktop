@@ -225,12 +225,16 @@ export function renderActiveChat(ctx: ShellContext): void {
     els.attachStandaloneBtn.classList.add("hidden");
     els.standaloneAttachmentsEl.classList.add("hidden");
     els.standaloneAttachmentsEl.innerHTML = "";
+    els.newTerminalTabBtn.disabled = false;
+    els.newTerminalTabBtn.title = `Open terminal in ${chat.owningBinding.workspaceDisplayName}`;
   } else {
     els.activeChatScopeEl.textContent = "Standalone (no project folder)";
     els.activeChatScopeEl.classList.add("standalone");
     els.attachStandaloneBtn.classList.remove("hidden");
     els.standaloneAttachmentsEl.classList.remove("hidden");
     els.standaloneAttachmentsEl.innerHTML = "";
+    els.newTerminalTabBtn.disabled = true;
+    els.newTerminalTabBtn.title = "Terminal is disabled in standalone chats";
     for (const attached of chat.owningBinding.attachedCanonicalPaths) {
       const pill = document.createElement("span");
       pill.className = "attachment-pill";
