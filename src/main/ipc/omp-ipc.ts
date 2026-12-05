@@ -59,6 +59,7 @@ export function registerOmpIpcHandlers(deps: {
       if (executablePath === null || executablePath.trim() === "") {
         store.ompExecutablePath = null;
         store.persistState();
+        sessionRegistry.invalidateCommandCache();
         const discovery = await discoverOmpExecutable({
           envPath: process.env.OMP_DESKTOP_OMP_PATH,
           savedPath: null,
@@ -73,6 +74,7 @@ export function registerOmpIpcHandlers(deps: {
       }
       store.ompExecutablePath = probe.executablePath;
       store.persistState();
+      sessionRegistry.invalidateCommandCache();
       const discovery = await discoverOmpExecutable({
         envPath: process.env.OMP_DESKTOP_OMP_PATH,
         savedPath: store.ompExecutablePath,
@@ -98,6 +100,10 @@ export function registerOmpIpcHandlers(deps: {
 
   ipcMain.handle("omp-desktop:get-session-state", async (_event, chatId: string) =>
     sessionRegistry.getSessionState(chatId),
+  );
+
+  ipcMain.handle("omp-desktop:get-available-commands", async (_event, chatId: string) =>
+    sessionRegistry.getAvailableCommands(chatId),
   );
 
   ipcMain.handle("omp-desktop:send-prompt", async (_event, chatId: string, text: string) =>

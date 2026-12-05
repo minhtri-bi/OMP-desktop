@@ -18,6 +18,7 @@ import type {
   HostOpenPreviewEvent,
   HostToolCallRequest,
   HostToolsToggleResult,
+  OmpAvailableCommandsResult,
   OmpDiscoveryResult,
   OmpSavePathResult,
   OpenTabSummary,
@@ -469,6 +470,7 @@ export interface DesktopBridgeApi {
   saveOmpExecutablePath(executablePath: string | null): Promise<OmpSavePathResult>;
   getRuntimeTelemetry(): Promise<RuntimeTelemetrySnapshot>;
   getSessionState(chatId: string): Promise<SessionStateResult>;
+  getAvailableCommands(chatId: string): Promise<OmpAvailableCommandsResult>;
   sendPrompt(chatId: string, text: string): Promise<{ ok: boolean; agentInvoked?: boolean; error?: string }>;
   steerPrompt(chatId: string, text: string): Promise<QueueActionResult>;
   followUpPrompt(chatId: string, text: string): Promise<QueueActionResult>;

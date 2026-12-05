@@ -1,10 +1,10 @@
-import fs from "node:fs";
 import path from "node:path";
 import type {
   ChatMessage,
   ChatThread,
   ClearContextResult,
   OmpAdapterEvent,
+  OmpAvailableCommandsResult,
   OmpDialogResponse,
   OmpSessionSnapshot,
   QueueActionResult,
@@ -16,8 +16,8 @@ import { extractAssistantText, extractStreamingUpdateText, isUserFacingOmpMessag
 import type { MainAppStore } from "./app-store";
 import type { HostToolsController } from "./host-tools-bridge";
 import { OmpRuntimeAdapter } from "./omp-adapter";
+import { OmpCommandCatalog, validateProjectWorkspaceRoot } from "./omp-commands";
 import { resolveOmpLaunchSpec } from "./omp-discovery";
-import { canonicalizeExistingPath } from "./path-resolver";
 
 interface ActivePromptAttempt { token: number; aborted: boolean; dispatched: boolean; }
 
@@ -35,9 +35,15 @@ export class OmpSessionRegistry {
   private readonly startingAdaptersByChatId = new Map<string, Promise<OmpRuntimeAdapter>>();
   private readonly startingAdapterInstancesByChatId = new Map<string, OmpRuntimeAdapter>();
   private readonly activePromptByChatId = new Map<string, ActivePromptAttempt>();
+  private readonly commandCatalog: OmpCommandCatalog;
   private nextPromptToken = 0;
 
-  constructor(private readonly deps: SessionRegistryDeps) {}
+  constructor(private readonly deps: SessionRegistryDeps) {
+    this.commandCatalog = new OmpCommandCatalog({
+      getUserDataPath: deps.getUserDataPath,
+      resolveOmpExecutable: deps.resolveOmpExecutable,
+    });
+  }
 
   getDiagnostics(): RuntimeDiagnostics {
     let totalPrompts = this.deps.store.diagnostics.promptRequestCount;
@@ -55,9 +61,7 @@ export class OmpSessionRegistry {
     const chatId = chat.chatId;
 
     const existing = this.adaptersByChatId.get(chatId);
-    if (existing && existing.isRunning()) {
-      return existing;
-    }
+    if (existing && existing.isRunning()) return existing;
     if (existing) {
       store.diagnostics.promptRequestCount += existing.getPromptRequestCount();
       this.adaptersByChatId.delete(chatId);
@@ -65,30 +69,13 @@ export class OmpSessionRegistry {
     }
 
     const inflight = this.startingAdaptersByChatId.get(chatId);
-    if (inflight) {
-      return inflight;
-    }
+    if (inflight) return inflight;
 
     const startPromise = (async () => {
-      if (chat.owningBinding.kind === "project") {
-        const rootCandidate = chat.owningBinding.workspaceRoot;
-        if (rootCandidate.startsWith("\\\\") || rootCandidate.startsWith("//")) {
-          throw new Error("Owning workspace uses an unsupported UNC or device path.");
-        }
-        let rootLs: fs.Stats;
-        try {
-          rootLs = fs.lstatSync(rootCandidate);
-        } catch {
-          throw new Error(
-            `Owning workspace "${chat.owningBinding.workspaceDisplayName}" is no longer available on disk.`,
-          );
-        }
-        if (rootLs.isSymbolicLink() || !rootLs.isDirectory()) {
-          throw new Error(
-            `Owning workspace "${chat.owningBinding.workspaceDisplayName}" is not a valid local directory.`,
-          );
-        }
-      }
+      const canonicalWorkspaceRoot =
+        chat.owningBinding.kind === "project"
+          ? validateProjectWorkspaceRoot(chat.owningBinding.workspaceRoot, chat.owningBinding.workspaceDisplayName)
+          : null;
 
       const launchSpec = await resolveOmpLaunchSpec({
         envPath: process.env.OMP_DESKTOP_OMP_PATH,
@@ -160,6 +147,9 @@ export class OmpSessionRegistry {
               }
             }
           }
+        } else if (ev.type === "available_commands_update") {
+          const normalized = this.commandCatalog.recordPushUpdate(store.chats.get(chatId), ev.commands);
+          ev = { type: "available_commands_update", commands: normalized };
         } else if (ev.type === "host_tool_call") {
           this.deps.hostTools?.handleInboundCall(chatId, ev.request, store.chats.get(chatId)?.owningBinding, adapter);
         } else if (ev.type === "session_settled") {
@@ -204,7 +194,7 @@ export class OmpSessionRegistry {
               ? {
                   kind: "project",
                   workspaceId: chat.owningBinding.workspaceId,
-                  canonicalWorkspaceRoot: canonicalizeExistingPath(chat.owningBinding.workspaceRoot),
+                  canonicalWorkspaceRoot: canonicalWorkspaceRoot!,
                 }
               : {
                   kind: "standalone",
@@ -224,6 +214,11 @@ export class OmpSessionRegistry {
         this.adaptersByChatId.set(chatId, adapter);
         await this.deps.hostTools?.registerOnAdapterStart(chatId, adapter);
         this.syncStateSnapshot(chatId, adapter);
+        this.commandCatalog.warmFromAdapter(chat, adapter, (commands) => {
+          if (this.adaptersByChatId.get(chatId) === adapter) {
+            this.deps.sendOmpEvent(chatId, { type: "available_commands_update", commands });
+          }
+        });
         return adapter;
       } finally {
         if (this.startingAdapterInstancesByChatId.get(chatId) === adapter) {
@@ -246,20 +241,13 @@ export class OmpSessionRegistry {
   ): Promise<{ ok: true; agentInvoked: boolean } | { ok: false; error: string }> {
     const { store } = this.deps;
     const chat = store.chats.get(chatId);
-    if (!chat) {
-      return { ok: false, error: "Unknown chat thread." };
-    }
+    if (!chat) return { ok: false, error: "Unknown chat thread." };
     const trimmed = text.trim();
-    if (!trimmed) {
-      return { ok: false, error: "Prompt text cannot be empty." };
-    }
+    if (!trimmed) return { ok: false, error: "Prompt text cannot be empty." };
 
     if (trimmed === "/clear") {
       if (this.activePromptByChatId.has(chatId) || this.startingAdaptersByChatId.has(chatId)) {
-        return {
-          ok: false,
-          error: "Cannot clear context while a turn or runtime startup is in progress.",
-        };
+        return { ok: false, error: "Cannot clear context while a turn or runtime startup is in progress." };
       }
       chat.composerDraft = "";
       const userMessage: ChatMessage = {
@@ -297,9 +285,7 @@ export class OmpSessionRegistry {
       try {
         adapter = await this.ensureRunningAdapter(chat);
       } catch (err) {
-        if (attempt.aborted) {
-          return { ok: true, agentInvoked: false };
-        }
+        if (attempt.aborted) return { ok: true, agentInvoked: false };
         store.diagnostics.lastError = err instanceof Error ? err.message : String(err);
         return { ok: false, error: store.diagnostics.lastError };
       }
@@ -314,9 +300,7 @@ export class OmpSessionRegistry {
         const promptRes = await adapter.sendPrompt(trimmed);
         return { ok: true, agentInvoked: promptRes.agentInvoked };
       } catch (err) {
-        if (attempt.aborted) {
-          return { ok: true, agentInvoked: false };
-        }
+        if (attempt.aborted) return { ok: true, agentInvoked: false };
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
     } finally {
@@ -450,6 +434,17 @@ export class OmpSessionRegistry {
     return { ok: true, running: true, approvalMode: state?.approvalMode ?? "always-ask", state };
   }
 
+  getAvailableCommands(chatId: string): Promise<OmpAvailableCommandsResult> {
+    return this.commandCatalog.getAvailableCommands(
+      this.deps.store.chats.get(chatId),
+      this.getRunningAdapter(chatId),
+    );
+  }
+
+  invalidateCommandCache(): void {
+    this.commandCatalog.invalidateAll();
+  }
+
   private async runQueueAction(
     chatId: string,
     exec: (adapter: OmpRuntimeAdapter) => Promise<{ removed?: boolean; promoted?: boolean } | void>,
@@ -491,6 +486,9 @@ export class OmpSessionRegistry {
     ]));
     this.adaptersByChatId.clear();
     this.startingAdapterInstancesByChatId.clear();
-    await Promise.allSettled(activeAdapters.map((adapter) => adapter.dispose()));
+    await Promise.allSettled([
+      ...activeAdapters.map((adapter) => adapter.dispose()),
+      this.commandCatalog.disposeAll(),
+    ]);
   }
 }

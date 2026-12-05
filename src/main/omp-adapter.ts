@@ -27,6 +27,7 @@ export { RpcV2FrameReassembler } from "./omp-frame-reassembler";
 interface PendingRequest {
   resolve: (value: Record<string, unknown>) => void;
   reject: (reason: Error) => void;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 export interface OmpRuntimeAdapterOptions {
@@ -78,15 +79,11 @@ export class OmpRuntimeAdapter {
 
   onEvent(listener: (event: OmpAdapterEvent) => void): () => void {
     this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
+    return () => { this.listeners.delete(listener); };
   }
 
   private emit(event: OmpAdapterEvent): void {
-    for (const listener of this.listeners) {
-      listener(event);
-    }
+    for (const listener of this.listeners) listener(event);
   }
 
   async start(config: OmpProcessConfig): Promise<OmpReadyMetadata> {
@@ -167,14 +164,9 @@ export class OmpRuntimeAdapter {
 
   private attachChildListeners(child: ChildProcessWithoutNullStreams): void {
     child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      this.handleStdoutChunk(chunk);
-    });
-
+    child.stdout.on("data", (chunk: string) => this.handleStdoutChunk(chunk));
     child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => {
-      this.stderrText += chunk;
-    });
+    child.stderr.on("data", (chunk: string) => { this.stderrText += chunk; });
 
     child.on("error", (err) => {
       this.releaseJobObject(1);
@@ -217,19 +209,7 @@ export class OmpRuntimeAdapter {
     });
   }
 
-  private failStartupOrPending(
-    err: Error,
-    code: "NO_CONFIGURED_MODEL" | "PROCESS_EXITED",
-    alreadyEmitted = false,
-  ): void {
-    if (!alreadyEmitted) {
-      this.emit({
-        type: "transport_error",
-        code,
-        message: err.message,
-        recoverable: false,
-      });
-    }
+  private rejectStartupAndPending(err: Error): void {
     if (this.readyReject) {
       const rej = this.readyReject;
       this.readyResolve = null;
@@ -238,23 +218,28 @@ export class OmpRuntimeAdapter {
     }
     for (const [id, req] of this.pending.entries()) {
       this.pending.delete(id);
+      if (req.timer) clearTimeout(req.timer);
       req.reject(err);
     }
+  }
+
+  private failStartupOrPending(
+    err: Error,
+    code: "NO_CONFIGURED_MODEL" | "PROCESS_EXITED",
+    alreadyEmitted = false,
+  ): void {
+    if (!alreadyEmitted) {
+      this.emit({ type: "transport_error", code, message: err.message, recoverable: false });
+    }
+    this.rejectStartupAndPending(err);
   }
 
   private handleStdoutChunk(chunk: string): void {
     this.stdoutBuffer = drainStdoutJsonLines(this.stdoutBuffer + chunk, (line) => {
       const res = parseAndReassembleJsonLine(this.reassembler, line);
-      if (res.kind === "ignore") {
-        return;
-      }
+      if (res.kind === "ignore") return;
       if (res.kind === "error") {
-        this.emit({
-          type: "transport_error",
-          code: res.code,
-          message: res.message,
-          recoverable: res.recoverable,
-        });
+        this.emit({ type: "transport_error", code: res.code, message: res.message, recoverable: res.recoverable });
         return;
       }
       this.dispatchFrame(res.frame);
@@ -288,6 +273,7 @@ export class OmpRuntimeAdapter {
       if (id && this.pending.has(id)) {
         const entry = this.pending.get(id)!;
         this.pending.delete(id);
+        if (entry.timer) clearTimeout(entry.timer);
         entry.resolve(frame);
         return;
       }
@@ -341,14 +327,24 @@ export class OmpRuntimeAdapter {
     this.child.stdin.write(`${JSON.stringify(payload)}\n`, "utf8");
   }
 
-  private sendCommand(command: Record<string, unknown>): Promise<Record<string, unknown>> {
+  private sendCommand(command: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> {
     this.requestCounter += 1;
     const id = `omp-${this.requestCounter}`;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const entry: PendingRequest = { resolve, reject };
+      if (typeof timeoutMs === "number" && timeoutMs > 0) {
+        entry.timer = setTimeout(() => {
+          if (this.pending.delete(id)) {
+            reject(new Error(`OMP RPC command "${String(command.type ?? "unknown")}" timed out after ${timeoutMs}ms.`));
+          }
+        }, timeoutMs);
+        entry.timer.unref?.();
+      }
+      this.pending.set(id, entry);
       try {
         this.writeRawFrame({ id, ...command });
       } catch (err) {
+        if (entry.timer) clearTimeout(entry.timer);
         this.pending.delete(id);
         reject(err instanceof Error ? err : new Error(String(err)));
       }
@@ -358,8 +354,9 @@ export class OmpRuntimeAdapter {
   private async sendCheckedCommand(
     command: Record<string, unknown>,
     label: string,
+    timeoutMs?: number,
   ): Promise<Record<string, unknown>> {
-    const resp = await this.sendCommand(command);
+    const resp = await this.sendCommand(command, timeoutMs);
     if (resp.success !== true) {
       const code = typeof resp.code === "string" ? resp.code : undefined;
       const err = new Error(
@@ -377,6 +374,16 @@ export class OmpRuntimeAdapter {
       throw new Error("get_state failed: missing state payload");
     }
     return resp.data as OmpSessionSnapshot;
+  }
+
+  async getAvailableCommands(timeoutMs = 6_000): Promise<unknown[]> {
+    const resp = await this.sendCheckedCommand({ type: "get_available_commands" }, "get_available_commands", timeoutMs);
+    const dataObj =
+      resp.data && typeof resp.data === "object" && !Array.isArray(resp.data)
+        ? (resp.data as Record<string, unknown>)
+        : undefined;
+    const raw = dataObj?.commands ?? (Array.isArray(resp.data) ? resp.data : resp.commands);
+    return Array.isArray(raw) ? raw : [];
   }
 
   async openSession(sessionDir: string): Promise<OmpSessionSnapshot> {
@@ -465,17 +472,7 @@ export class OmpRuntimeAdapter {
 
   private async performDispose(): Promise<void> {
     this.disposed = true;
-    const disposeErr = new Error("OMP adapter disposed.");
-    if (this.readyReject) {
-      const rej = this.readyReject;
-      this.readyResolve = null;
-      this.readyReject = null;
-      rej(disposeErr);
-    }
-    for (const [id, req] of this.pending.entries()) {
-      this.pending.delete(id);
-      req.reject(disposeErr);
-    }
+    this.rejectStartupAndPending(new Error("OMP adapter disposed."));
 
     const child = this.child;
     if (!child) {

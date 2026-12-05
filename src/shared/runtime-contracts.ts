@@ -109,3 +109,20 @@ export interface RuntimeTelemetrySnapshot {
   withinStartupBudget: boolean;
   withinRamBudget: boolean;
 }
+
+export type OmpSlashCommandKind = "command" | "skill" | "extension" | "prompt" | "mcp" | "tool";
+
+export interface OmpSlashCommand {
+  name: string; // normalized WITHOUT leading "/"
+  description: string;
+  kind: OmpSlashCommandKind;
+  source?: string;
+  argsHint?: string;
+}
+
+export interface OmpAvailableCommandsResult {
+  ok: boolean;
+  commands: OmpSlashCommand[];
+  source: "rpc-live" | "rpc-cached" | "fallback";
+  error?: string;
+}

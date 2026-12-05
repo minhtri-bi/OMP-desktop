@@ -72,6 +72,8 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:save-omp-executable", executablePath),
   getRuntimeTelemetry: () => ipcRenderer.invoke("omp-desktop:get-runtime-telemetry"),
   getSessionState: (chatId: string) => ipcRenderer.invoke("omp-desktop:get-session-state", chatId),
+  getAvailableCommands: (chatId: string) =>
+    ipcRenderer.invoke("omp-desktop:get-available-commands", chatId),
   sendPrompt: (chatId: string, text: string) =>
     ipcRenderer.invoke("omp-desktop:send-prompt", chatId, text),
   steerPrompt: (chatId: string, text: string) =>
