@@ -345,6 +345,35 @@ test("Slice 3A: Cross-project folder-link popover, Quick File Search (Ctrl+P) wi
   await page.getByTestId("chat-link-link-html").click();
   await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
 
+  // Regression (BUG_0002): Ctrl+P dispatched while the isolated WebContentsView holds focus
+  // still opens Quick File Search via Main before-input-event without adding any preload bridge.
+  await electronApp.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    const children = (win?.contentView.children ?? []) as Array<{
+      webContents?: Electron.WebContents;
+    }>;
+    const previewView = children.find((c) => c.webContents?.getURL().startsWith("omp-preview://"));
+    if (!previewView?.webContents) {
+      throw new Error("Missing preview WebContentsView for focused Ctrl+P test");
+    }
+    previewView.webContents.focus();
+    previewView.webContents.sendInputEvent({
+      type: "keyDown",
+      keyCode: "P",
+      modifiers: ["control"],
+    });
+  });
+  await expect(page.getByTestId("quick-search-modal")).toBeVisible();
+  await expect(page.getByTestId("quick-search-scope")).toHaveText("Workspace: workspace-a");
+
+  // Regression (BUG_0001): Pressing Enter while the Close button is focused closes the modal
+  // instead of hijacking Enter to open the highlighted search result.
+  await expect(page.getByTestId("quick-search-item-src/hello.ts")).toBeVisible();
+  await page.getByTestId("quick-search-close-btn").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("quick-search-modal")).toBeHidden();
+  await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+
   await page.keyboard.press("Control+p");
   await expect(page.getByTestId("quick-search-modal")).toBeVisible();
   await expect(page.getByTestId("quick-search-scope")).toHaveText("Workspace: workspace-a");

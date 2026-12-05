@@ -97,6 +97,12 @@ async function createMainWindow(): Promise<void> {
     onBlockedNavigation: (tabKey, url, reason) => {
       mainWindow?.webContents.send("omp-desktop:blocked-navigation", { tabKey, url, reason });
     },
+    onRequestQuickSearch: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.focus();
+        mainWindow.webContents.send("omp-desktop:open-quick-search");
+      }
+    },
   });
 
   // Block untrusted navigation in the desktop shell window itself

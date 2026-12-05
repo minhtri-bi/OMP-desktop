@@ -49,7 +49,10 @@ export interface WorkspaceFsChangeEvent {
 - `onWorkspaceFsChanged(listener: (event: WorkspaceFsChangeEvent) => void): () => void`
   - Channel: `omp-desktop:workspace-fs-changed`
   - Main watches registered project workspaces with debounced events (`150ms`), ignores `.git`/`node_modules`/`.worktrees`/`dist`/`*.tmp`, catches OS watch errors without crashing, and closes all `fs.FSWatcher` handles in `app.on("before-quit")` so Windows directories are never locked on shutdown.
-  - Renderer refreshes the active File Explorer race-safely (monotonic render sequence + `DocumentFragment`) and flags matching open `source` tabs as externally modified with a non-destructive `Changed on disk` indicator and `Reload` button.
+  - Renderer refreshes the active File Explorer race-safely (monotonic render sequence + `DocumentFragment`) and flags matching open `source` tabs as externally modified (both direct file events and separator-bounded ancestor directory renames) with a non-destructive `Changed on disk` indicator and `Reload` button.
+- `onQuickSearchRequested(listener: () => void): () => void`
+  - Channel: `omp-desktop:open-quick-search`
+  - Main intercepts `Ctrl/Cmd+P` via `before-input-event` on preload-free `WebContentsView` instances, focuses the shell `BrowserWindow`, and emits `omp-desktop:open-quick-search` so Quick File Search opens even when an isolated HTML preview or browser tab holds keyboard focus.
 
 ### Cross-Project Folder-Link Resolution
 

@@ -18,6 +18,7 @@ import {
   canonicalizeExistingPath,
   deriveWorkspaceDisplayName,
   normalizeForComparison,
+  normalizePathSlashes,
   resolveMessageFileLink,
 } from "../path-resolver";
 import type { IsolatedPreviewManager } from "../preview-manager";
@@ -72,36 +73,59 @@ function findAuthorizedWorkspace(
   return null;
 }
 
-function resolveAuthorizedWorkspaceRoot(store: MainAppStore, workspaceRoot: string): string | null {
-  if (!workspaceRoot || workspaceRoot.startsWith("\\\\") || workspaceRoot.startsWith("//")) {
-    return null;
-  }
-  let realRoot: string;
-  try {
-    const ls = fs.lstatSync(workspaceRoot);
-    if (ls.isSymbolicLink() || !ls.isDirectory()) {
-      return null;
-    }
-    realRoot = canonicalizeExistingPath(workspaceRoot);
-  } catch {
+export function resolveAuthorizedWorkspaceRoot(
+  store: MainAppStore,
+  workspaceRoot: string,
+): string | null {
+  if (
+    !workspaceRoot ||
+    /[\x00-\x1f]/.test(workspaceRoot) ||
+    workspaceRoot.startsWith("\\\\") ||
+    workspaceRoot.startsWith("//")
+  ) {
     return null;
   }
 
-  const normReal = normalizeForComparison(realRoot);
+  // Step 1: Pure in-memory exact case-sensitive match against registered workspace roots BEFORE
+  // touching the filesystem so unapproved paths (or case-differing NTFS siblings) never trigger
+  // OS filesystem probes or Windows SMB/NTLM traffic.
+  const requestedNorm = normalizePathSlashes(workspaceRoot);
+  let registeredRoot: string | null = null;
   for (const ws of store.workspaces.values()) {
-    if (normalizeForComparison(ws.workspaceRoot) === normReal) {
-      return realRoot;
+    if (normalizePathSlashes(ws.workspaceRoot) === requestedNorm) {
+      registeredRoot = ws.workspaceRoot;
+      break;
     }
   }
-  for (const chat of store.chats.values()) {
-    if (
-      chat.owningBinding.kind === "project" &&
-      normalizeForComparison(chat.owningBinding.workspaceRoot) === normReal
-    ) {
-      return realRoot;
+  if (!registeredRoot) {
+    for (const chat of store.chats.values()) {
+      if (
+        chat.owningBinding.kind === "project" &&
+        normalizePathSlashes(chat.owningBinding.workspaceRoot) === requestedNorm
+      ) {
+        registeredRoot = chat.owningBinding.workspaceRoot;
+        break;
+      }
     }
   }
-  return null;
+  if (!registeredRoot) {
+    return null;
+  }
+
+  // Step 2: Re-verify ONLY the store's trusted registered root on disk (never the raw IPC arg).
+  try {
+    const ls = fs.lstatSync(registeredRoot);
+    if (ls.isSymbolicLink() || !ls.isDirectory()) {
+      return null;
+    }
+    const canonicalRoot = canonicalizeExistingPath(registeredRoot);
+    if (normalizePathSlashes(canonicalRoot) !== normalizePathSlashes(registeredRoot)) {
+      return null;
+    }
+    return canonicalRoot;
+  } catch {
+    return null;
+  }
 }
 
 export function registerWorkspaceIpcHandlers(deps: {

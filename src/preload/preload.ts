@@ -73,6 +73,15 @@ const bridge: DesktopBridgeApi = {
       ipcRenderer.removeListener("omp-desktop:workspace-fs-changed", wrapped);
     };
   },
+  onQuickSearchRequested: (listener: () => void) => {
+    const wrapped = () => {
+      listener();
+    };
+    ipcRenderer.on("omp-desktop:open-quick-search", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:open-quick-search", wrapped);
+    };
+  },
 };
 
 contextBridge.exposeInMainWorld("ompDesktop", bridge);

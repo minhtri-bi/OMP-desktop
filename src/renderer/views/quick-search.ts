@@ -284,7 +284,7 @@ export async function openQuickSearch(ctx: ShellContext): Promise<void> {
       renderResults();
       return;
     }
-    if (ev.key === "Enter" && entries.length > 0) {
+    if (ev.key === "Enter" && ev.target === input && entries.length > 0) {
       ev.preventDefault();
       const chosen = entries[selectedIndex];
       if (chosen) {

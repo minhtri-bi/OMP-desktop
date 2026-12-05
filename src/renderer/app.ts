@@ -271,6 +271,9 @@ async function boot(): Promise<void> {
   api.onWorkspaceFsChanged((event) => {
     handleWorkspaceFsChanged(ctx, event);
   });
+  api.onQuickSearchRequested(() => {
+    void ctx.openQuickSearch();
+  });
 
   const bootstrap = await api.getBootstrap();
   state.workspaces = bootstrap.workspaces;
