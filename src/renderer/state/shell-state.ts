@@ -82,6 +82,7 @@ export interface ShellElements {
   sessionModelPillEl: HTMLElement;
   sessionThinkingPillEl: HTMLElement;
   sessionApprovalPillEl: HTMLElement;
+  sessionHostToolsBtn: HTMLButtonElement;
   sessionClearBtn: HTMLButtonElement;
   linkErrorBannerEl: HTMLElement;
   linkErrorCodeEl: HTMLElement;
@@ -144,6 +145,7 @@ export interface ShellState {
     { modelLabel: string; thinkingLevel: string; approvalMode: OmpApprovalMode }
   >;
   queuedMessagesByChatId: Map<string, OmpQueueSnapshot>;
+  hostToolsEnabledByChatId: Set<string>;
   draftSyncTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -232,6 +234,7 @@ export function createShellState(): ShellState {
     dialogContainerByChatId: new Map<string, HTMLElement>(),
     sessionMetaByChatId: new Map(),
     queuedMessagesByChatId: new Map<string, OmpQueueSnapshot>(),
+    hostToolsEnabledByChatId: new Set<string>(),
     draftSyncTimer: null,
   };
 }
@@ -255,6 +258,7 @@ export function queryShellElements(): ShellElements {
     sessionModelPillEl: document.getElementById("session-model-pill")!,
     sessionThinkingPillEl: document.getElementById("session-thinking-pill")!,
     sessionApprovalPillEl: document.getElementById("session-approval-pill")!,
+    sessionHostToolsBtn: document.getElementById("session-host-tools-btn") as HTMLButtonElement,
     sessionClearBtn: document.getElementById("session-clear-btn") as HTMLButtonElement,
     linkErrorBannerEl: document.getElementById("link-error-banner")!,
     linkErrorCodeEl: document.getElementById("link-error-code")!,

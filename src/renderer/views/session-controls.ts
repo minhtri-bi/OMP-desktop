@@ -10,6 +10,9 @@ export function renderSessionControls(ctx: ShellContext): void {
   els.sessionModelPillEl.textContent = `Model: ${modelLabel}`;
   els.sessionThinkingPillEl.textContent = `Thinking: ${thinkingLabel}`;
   els.sessionApprovalPillEl.textContent = `Approval: ${approvalLabel}`;
+  const hostEnabled = state.hostToolsEnabledByChatId.has(state.activeChatId);
+  els.sessionHostToolsBtn.textContent = hostEnabled ? "Host Tools: On" : "Host Tools: Off";
+  els.sessionHostToolsBtn.setAttribute("aria-pressed", String(hostEnabled));
   els.sessionClearBtn.disabled = state.turnActiveChats.has(state.activeChatId);
 }
 
@@ -116,6 +119,29 @@ export function renderQueuedMessages(ctx: ShellContext): void {
 
 export function wireSessionControlActions(ctx: ShellContext): void {
   const { state, els, api } = ctx;
+
+  els.sessionHostToolsBtn.addEventListener("click", async () => {
+    const chat = getActiveChat(state);
+    if (!chat) return;
+    const nextEnabled = !state.hostToolsEnabledByChatId.has(chat.chatId);
+    els.sessionHostToolsBtn.disabled = true;
+    try {
+      const res = await api.setHostToolsEnabled(chat.chatId, nextEnabled);
+      if (!res.ok) {
+        ctx.showError("HOST_TOOLS", res.error);
+      } else {
+        if (res.enabled) {
+          state.hostToolsEnabledByChatId.add(chat.chatId);
+        } else {
+          state.hostToolsEnabledByChatId.delete(chat.chatId);
+        }
+        ctx.clearError();
+        renderSessionControls(ctx);
+      }
+    } finally {
+      els.sessionHostToolsBtn.disabled = false;
+    }
+  });
 
   els.sessionClearBtn.addEventListener("click", async () => {
     const chat = getActiveChat(state);

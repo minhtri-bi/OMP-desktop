@@ -119,15 +119,27 @@
               <span id="session-thinking-pill" class="session-pill" data-testid="session-thinking-pill">Thinking: default</span>
               <span id="session-approval-pill" class="session-pill" data-testid="session-approval-pill">Approval: always-ask</span>
             </div>
-            <button
-              id="session-clear-btn"
-              class="btn-inline"
-              type="button"
-              data-testid="session-clear-btn"
-              title="Clear runtime context (/clear) while keeping workspace binding and open tabs"
-            >
-              /clear
-            </button>
+            <div class="session-actions">
+              <button
+                id="session-host-tools-btn"
+                class="btn-inline"
+                type="button"
+                aria-pressed="false"
+                data-testid="session-host-tools-btn"
+                title="Opt-in OMP host tools (desktop_open_preview, desktop_list_open_tabs)"
+              >
+                Host Tools: Off
+              </button>
+              <button
+                id="session-clear-btn"
+                class="btn-inline"
+                type="button"
+                data-testid="session-clear-btn"
+                title="Clear runtime context (/clear) while keeping workspace binding and open tabs"
+              >
+                /clear
+              </button>
+            </div>
           </div>
 
           <div id="link-error-banner" class="error-banner hidden" role="alert" data-testid="link-error-banner">

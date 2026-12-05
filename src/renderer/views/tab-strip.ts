@@ -66,4 +66,17 @@ export function renderTabStrip(ctx: ShellContext): void {
     item.append(btn, closeBtn);
     els.tabStripEl.append(item);
   }
+
+  if (state.activeChatId) {
+    void ctx.api.syncOpenTabsSnapshot(
+      state.activeChatId,
+      state.openTabs.map((tab) => ({
+        tabKey: tab.tabKey,
+        kind: tab.kind,
+        title: tab.title,
+        ...(tab.descriptor?.displayPath ? { displayPath: tab.descriptor.displayPath } : {}),
+        active: tab.tabKey === state.activeTabKey,
+      })),
+    );
+  }
 }

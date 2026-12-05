@@ -1,9 +1,13 @@
 import { ipcMain } from "electron";
-import type { OmpDialogResponse, RuntimeDiagnostics } from "../../shared/contracts";
+import type { OmpDialogResponse, OpenTabSummary, RuntimeDiagnostics } from "../../shared/contracts";
+import type { HostToolsController } from "../host-tools-bridge";
 import type { OmpSessionRegistry } from "../session-registry";
 
-export function registerOmpIpcHandlers(deps: { sessionRegistry: OmpSessionRegistry }): void {
-  const { sessionRegistry } = deps;
+export function registerOmpIpcHandlers(deps: {
+  sessionRegistry: OmpSessionRegistry;
+  hostTools: HostToolsController;
+}): void {
+  const { sessionRegistry, hostTools } = deps;
 
   ipcMain.handle("omp-desktop:get-diagnostics", (): RuntimeDiagnostics =>
     sessionRegistry.getDiagnostics(),
@@ -39,6 +43,19 @@ export function registerOmpIpcHandlers(deps: { sessionRegistry: OmpSessionRegist
 
   ipcMain.handle("omp-desktop:clear-context", async (_event, chatId: string) =>
     sessionRegistry.clearContext(chatId),
+  );
+
+  ipcMain.handle(
+    "omp-desktop:set-host-tools-enabled",
+    async (_event, chatId: string, enabled: boolean) =>
+      hostTools.setEnabled(chatId, Boolean(enabled), sessionRegistry.getRunningAdapter(chatId)),
+  );
+
+  ipcMain.handle(
+    "omp-desktop:sync-open-tabs",
+    (_event, chatId: string, tabs: OpenTabSummary[]) => {
+      hostTools.syncOpenTabs(chatId, tabs);
+    },
   );
 
   ipcMain.handle("omp-desktop:abort-turn", async (_event, chatId: string) =>

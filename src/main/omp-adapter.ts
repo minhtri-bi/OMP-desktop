@@ -1,5 +1,7 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type {
+  HostToolDefinition,
+  HostToolResultFrame,
   OmpAdapterEvent,
   OmpDialogResponse,
   OmpProcessConfig,
@@ -16,6 +18,7 @@ import {
   parseInboundEventFrame,
   parseReadyMetadata,
   serializeDialogResponseFrame,
+  serializeHostToolResultFrame,
 } from "./omp-protocol";
 import { type JobObjectSupervisor, Win32JobObject } from "./win32-job";
 
@@ -448,6 +451,12 @@ export class OmpRuntimeAdapter {
   }
 
   async abort(): Promise<void> { await this.sendCheckedCommand({ type: "abort" }, "abort"); }
+  async setHostTools(tools: HostToolDefinition[]): Promise<string[]> {
+    const resp = await this.sendCheckedCommand({ type: "set_host_tools", tools }, "set_host_tools");
+    const data = resp.data && typeof resp.data === "object" ? (resp.data as Record<string, unknown>) : undefined;
+    return Array.isArray(data?.toolNames) ? data.toolNames.map(String) : tools.map((t) => t.name);
+  }
+  async respondToHostTool(frame: HostToolResultFrame): Promise<void> { this.writeRawFrame(serializeHostToolResultFrame(frame)); }
   async respondToDialog(response: OmpDialogResponse): Promise<void> { this.writeRawFrame(serializeDialogResponseFrame(response)); }
   async dispose(): Promise<void> {
     if (!this.disposePromise) this.disposePromise = this.performDispose();

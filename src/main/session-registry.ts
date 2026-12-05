@@ -14,20 +14,18 @@ import type {
 import { parseReplyLinks } from "../shared/link-parser";
 import { extractAssistantText, extractStreamingUpdateText } from "../shared/omp-message";
 import type { MainAppStore } from "./app-store";
+import type { HostToolsController } from "./host-tools-bridge";
 import { OmpRuntimeAdapter } from "./omp-adapter";
 import { canonicalizeExistingPath } from "./path-resolver";
 
-interface ActivePromptAttempt {
-  token: number;
-  aborted: boolean;
-  dispatched: boolean;
-}
+interface ActivePromptAttempt { token: number; aborted: boolean; dispatched: boolean; }
 
 export interface SessionRegistryDeps {
   store: MainAppStore;
   getUserDataPath: () => string;
   sendOmpEvent: (chatId: string, event: OmpAdapterEvent) => void;
   broadcastChatMessage: (chatId: string, message: ChatMessage) => void;
+  hostTools?: HostToolsController;
 }
 
 export class OmpSessionRegistry {
@@ -41,13 +39,13 @@ export class OmpSessionRegistry {
 
   getDiagnostics(): RuntimeDiagnostics {
     let totalPrompts = this.deps.store.diagnostics.promptRequestCount;
-    for (const adapter of this.adaptersByChatId.values()) {
-      totalPrompts += adapter.getPromptRequestCount();
-    }
-    return {
-      ...this.deps.store.diagnostics,
-      promptRequestCount: totalPrompts,
-    };
+    for (const adapter of this.adaptersByChatId.values()) totalPrompts += adapter.getPromptRequestCount();
+    return { ...this.deps.store.diagnostics, promptRequestCount: totalPrompts };
+  }
+
+  getRunningAdapter(chatId: string): OmpRuntimeAdapter | null {
+    const adapter = this.adaptersByChatId.get(chatId);
+    return adapter && adapter.isRunning() ? adapter : null;
   }
 
   private async ensureRunningAdapter(chat: ChatThread): Promise<OmpRuntimeAdapter> {
@@ -160,6 +158,8 @@ export class OmpSessionRegistry {
               }
             }
           }
+        } else if (ev.type === "host_tool_call") {
+          this.deps.hostTools?.handleInboundCall(chatId, ev.request, store.chats.get(chatId)?.owningBinding, adapter);
         } else if (ev.type === "session_settled") {
           adapterPartialText = "";
         } else if (ev.type === "transport_error") {
@@ -222,6 +222,7 @@ export class OmpSessionRegistry {
           throw new Error("OMP runtime exited before startup completed.");
         }
         this.adaptersByChatId.set(chatId, adapter);
+        await this.deps.hostTools?.registerOnAdapterStart(chatId, adapter);
         this.syncStateSnapshot(chatId, adapter);
         return adapter;
       } finally {
