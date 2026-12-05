@@ -13,11 +13,20 @@ export function updateRuntimeBadgeFromDiscovery(
   if (!badge) return;
   if (discovery.found) {
     badge.classList.remove("status-pill-warn");
-    badge.textContent = discovery.version
-      ? `OMP v${discovery.version} · RPC v2 · always-ask`
-      : "OMP RPC v2 · always-ask";
+    const isLgbt = discovery.runtimeKind === "lgbt";
+    badge.dataset.runtimeKind = isLgbt ? "lgbt" : "omp";
+    if (isLgbt) {
+      badge.textContent = discovery.version
+        ? `LGBT · OMP v${discovery.version} · RPC v2 · always-ask`
+        : "LGBT · OMP RPC v2 · always-ask";
+    } else {
+      badge.textContent = discovery.version
+        ? `OMP v${discovery.version} · RPC v2 · always-ask`
+        : "OMP RPC v2 · always-ask";
+    }
   } else {
     badge.classList.add("status-pill-warn");
+    badge.dataset.runtimeKind = "none";
     badge.textContent = "OMP CLI not found · Setup";
   }
 }
@@ -97,6 +106,10 @@ export async function openOmpSetupModal(ctx: ShellContext): Promise<void> {
   statusLine.className = "worktree-path-preview";
   statusLine.dataset.testid = "omp-discovery-status";
 
+  const runtimeModeLine = document.createElement("div");
+  runtimeModeLine.className = "worktree-field-label";
+  runtimeModeLine.dataset.testid = "omp-discovery-runtime";
+
   const pathLine = document.createElement("div");
   pathLine.className = "worktree-field-label";
   pathLine.dataset.testid = "omp-discovery-path";
@@ -165,19 +178,27 @@ export async function openOmpSetupModal(ctx: ShellContext): Promise<void> {
   const hint = document.createElement("p");
   hint.className = "worktree-field-label";
   hint.textContent =
-    "Install omp-windows-x64.exe from can1357/oh-my-pi releases, then run `omp /login` to configure your model provider.";
+    "Auto-detects local LGBT runtime (lgbt.cmd) first with fallback to plain omp.exe. Clear any custom override to resume automatic LGBT/OMP detection, or install omp-windows-x64.exe and run `omp /login`.";
 
   const renderState = (d: OmpDiscoveryResult, t: RuntimeTelemetrySnapshot): void => {
     updateRuntimeBadgeFromDiscovery(ctx, d);
+    const isLgbt = d.found && d.runtimeKind === "lgbt";
     statusLine.textContent = d.found
-      ? `Found OMP (${d.version ?? "detected"}) via ${d.source}`
+      ? isLgbt
+        ? `Found LGBT runtime (OMP ${d.version ?? "detected"}) via ${d.source}`
+        : `Found OMP (${d.version ?? "detected"}) via ${d.source}`
       : `OMP CLI not found — ${d.error ?? "configure executable path below"}`;
+    runtimeModeLine.textContent = d.found
+      ? isLgbt
+        ? `Runtime mode: LGBT (launcher: ${d.launcherPath ?? "auto"}, ${d.argsPrefix?.length ?? 0} launch arg(s))`
+        : "Runtime mode: OMP (standard CLI)"
+      : "Runtime mode: unavailable";
     pathLine.textContent = d.executablePath
       ? `Resolved binary: ${d.executablePath}`
       : `Checked ${d.candidatesChecked.length} candidate(s).`;
     if (d.savedPath) {
       pathInput.value = d.savedPath;
-    } else if (d.executablePath && !pathInput.value) {
+    } else if (!isLgbt && d.executablePath && !pathInput.value) {
       pathInput.value = d.executablePath;
     }
     const startupLabel = t.startupDurationMs !== null ? `${t.startupDurationMs} ms` : "measuring";
@@ -236,7 +257,7 @@ export async function openOmpSetupModal(ctx: ShellContext): Promise<void> {
     }
   });
 
-  body.append(statusLine, pathLine, form, telemetryBox, hint);
+  body.append(statusLine, runtimeModeLine, pathLine, form, telemetryBox, hint);
   card.append(header, body);
   host.append(card);
 

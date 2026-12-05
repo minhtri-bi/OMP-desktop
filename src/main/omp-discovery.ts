@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { OmpDiscoveryResult } from "../shared/contracts";
+import type { OmpDiscoveryResult, OmpRuntimeKind } from "../shared/contracts";
+import { getKnownLgbtLauncherPaths, lookupLgbtOnPath, parseLgbtCmdFile } from "./lgbt-runtime";
 import { isAbsolutePathCrossPlatform } from "./path-resolver";
 
 export interface OmpProbeResult {
@@ -134,19 +135,26 @@ export async function discoverOmpExecutable(params: {
   savedPath?: string | null;
   simulateMissing?: boolean;
   extraKnownPaths?: string[];
+  extraLgbtPaths?: string[];
+  disableLgbtDiscovery?: boolean;
 }): Promise<OmpDiscoveryResult> {
   const savedPath = params.savedPath ?? null;
   const checked: string[] = [];
   const seen = new Set<string>();
 
+  const markChecked = (candidate: string): boolean => {
+    const key = process.platform === "win32" ? candidate.toLowerCase() : candidate;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    checked.push(candidate);
+    return true;
+  };
+
   const tryCandidate = async (
     candidate: string,
     source: "env" | "saved" | "path" | "known-dir",
   ): Promise<OmpDiscoveryResult | null> => {
-    const key = process.platform === "win32" ? candidate.toLowerCase() : candidate;
-    if (seen.has(key)) return null;
-    seen.add(key);
-    checked.push(candidate);
+    if (!markChecked(candidate)) return null;
 
     const probe = await probeOmpExecutable(candidate);
     if (probe.ok) {
@@ -155,6 +163,37 @@ export async function discoverOmpExecutable(params: {
         executablePath: probe.executablePath,
         version: probe.version,
         source,
+        runtimeKind: "omp",
+        argsPrefix: [],
+        launcherPath: null,
+        savedPath,
+        candidatesChecked: checked,
+      };
+    }
+    return null;
+  };
+
+  const tryLgbtCandidate = async (
+    candidate: string,
+    source: "path" | "known-dir",
+  ): Promise<OmpDiscoveryResult | null> => {
+    if (!markChecked(candidate)) return null;
+
+    const parsed = parseLgbtCmdFile(candidate);
+    if (!parsed.ok) {
+      return null;
+    }
+
+    const probe = await probeOmpExecutable(parsed.ompExecutablePath);
+    if (probe.ok) {
+      return {
+        found: true,
+        executablePath: probe.executablePath,
+        version: probe.version,
+        source,
+        runtimeKind: "lgbt",
+        argsPrefix: parsed.argsPrefix,
+        launcherPath: parsed.launcherPath,
         savedPath,
         candidatesChecked: checked,
       };
@@ -173,6 +212,26 @@ export async function discoverOmpExecutable(params: {
   }
 
   if (!params.simulateMissing) {
+    if (!params.disableLgbtDiscovery) {
+      for (const candidate of params.extraLgbtPaths ?? []) {
+        if (!fs.existsSync(candidate)) continue;
+        const hit = await tryLgbtCandidate(candidate, "known-dir");
+        if (hit) return hit;
+      }
+
+      const lgbtPathHits = await lookupLgbtOnPath();
+      for (const candidate of lgbtPathHits) {
+        const hit = await tryLgbtCandidate(candidate, "path");
+        if (hit) return hit;
+      }
+
+      for (const candidate of getKnownLgbtLauncherPaths()) {
+        if (!fs.existsSync(candidate)) continue;
+        const hit = await tryLgbtCandidate(candidate, "known-dir");
+        if (hit) return hit;
+      }
+    }
+
     const pathHits = await lookupOnPath();
     for (const candidate of pathHits) {
       const hit = await tryCandidate(candidate, "path");
@@ -192,8 +251,83 @@ export async function discoverOmpExecutable(params: {
     executablePath: null,
     version: null,
     source: "none",
+    argsPrefix: [],
+    launcherPath: null,
     savedPath,
     candidatesChecked: checked,
     error: "OMP CLI executable was not found in PATH or standard install directories.",
+  };
+}
+
+export interface ResolvedOmpLaunchSpec {
+  executablePath: string;
+  argsPrefix?: string[];
+  runtimeKind: OmpRuntimeKind;
+  launcherPath: string | null;
+}
+
+function parseOptionalArgsPrefix(rawJson?: string): string[] | undefined {
+  if (!rawJson) return undefined;
+  try {
+    const parsed = JSON.parse(rawJson) as unknown;
+    if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
+      return parsed;
+    }
+  } catch {
+    // ignore malformed optional test override
+  }
+  return undefined;
+}
+
+export async function resolveOmpLaunchSpec(params: {
+  envPath?: string;
+  envArgsPrefixJson?: string;
+  savedPath?: string | null;
+  simulateMissing?: boolean;
+  extraLgbtPaths?: string[];
+  extraKnownPaths?: string[];
+  disableLgbtDiscovery?: boolean;
+}): Promise<ResolvedOmpLaunchSpec> {
+  const envArgsPrefix = parseOptionalArgsPrefix(params.envArgsPrefixJson);
+
+  if (params.envPath && params.envPath.trim()) {
+    return {
+      executablePath: params.envPath.trim(),
+      argsPrefix: envArgsPrefix,
+      runtimeKind: "omp",
+      launcherPath: null,
+    };
+  }
+
+  if (params.savedPath && params.savedPath.trim()) {
+    return {
+      executablePath: params.savedPath.trim(),
+      argsPrefix: envArgsPrefix,
+      runtimeKind: "omp",
+      launcherPath: null,
+    };
+  }
+
+  const discovery = await discoverOmpExecutable({
+    simulateMissing: params.simulateMissing,
+    extraLgbtPaths: params.extraLgbtPaths,
+    extraKnownPaths: params.extraKnownPaths,
+    disableLgbtDiscovery: params.disableLgbtDiscovery,
+  });
+  if (discovery.found && discovery.executablePath) {
+    const combinedPrefix = [...(discovery.argsPrefix ?? []), ...(envArgsPrefix ?? [])];
+    return {
+      executablePath: discovery.executablePath,
+      argsPrefix: combinedPrefix.length > 0 ? combinedPrefix : undefined,
+      runtimeKind: discovery.runtimeKind ?? "omp",
+      launcherPath: discovery.launcherPath ?? null,
+    };
+  }
+
+  return {
+    executablePath: "omp",
+    argsPrefix: envArgsPrefix,
+    runtimeKind: "omp",
+    launcherPath: null,
   };
 }

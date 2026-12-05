@@ -79,6 +79,7 @@ export type HostToolsToggleResult =
   | { ok: false; error: string };
 
 export type OmpDiscoverySource = "env" | "saved" | "path" | "known-dir" | "none";
+export type OmpRuntimeKind = "lgbt" | "omp";
 
 export interface OmpDiscoveryResult {
   found: boolean;
@@ -87,6 +88,9 @@ export interface OmpDiscoveryResult {
   source: OmpDiscoverySource;
   savedPath: string | null;
   candidatesChecked: string[];
+  runtimeKind?: OmpRuntimeKind;
+  argsPrefix?: string[];
+  launcherPath?: string | null;
   error?: string;
 }
 

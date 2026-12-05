@@ -12,10 +12,11 @@ import type {
   SessionStateResult,
 } from "../shared/contracts";
 import { parseReplyLinks } from "../shared/link-parser";
-import { extractAssistantText, extractStreamingUpdateText } from "../shared/omp-message";
+import { extractAssistantText, extractStreamingUpdateText, isUserFacingOmpMessage } from "../shared/omp-message";
 import type { MainAppStore } from "./app-store";
 import type { HostToolsController } from "./host-tools-bridge";
 import { OmpRuntimeAdapter } from "./omp-adapter";
+import { resolveOmpLaunchSpec } from "./omp-discovery";
 import { canonicalizeExistingPath } from "./path-resolver";
 
 interface ActivePromptAttempt { token: number; aborted: boolean; dispatched: boolean; }
@@ -89,18 +90,14 @@ export class OmpSessionRegistry {
         }
       }
 
-      const ompBin = process.env.OMP_DESKTOP_OMP_PATH || this.deps.resolveOmpExecutable?.() || "omp";
-      let ompArgsPrefix: string[] | undefined;
-      if (process.env.OMP_DESKTOP_OMP_ARGS_PREFIX) {
-        try {
-          const parsed = JSON.parse(process.env.OMP_DESKTOP_OMP_ARGS_PREFIX) as unknown;
-          if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
-            ompArgsPrefix = parsed;
-          }
-        } catch {
-          // ignore malformed optional test override
-        }
-      }
+      const launchSpec = await resolveOmpLaunchSpec({
+        envPath: process.env.OMP_DESKTOP_OMP_PATH,
+        envArgsPrefixJson: process.env.OMP_DESKTOP_OMP_ARGS_PREFIX,
+        savedPath: this.deps.resolveOmpExecutable?.(),
+        simulateMissing: process.env.OMP_DESKTOP_SIMULATE_MISSING_OMP === "1",
+      });
+      const ompBin = launchSpec.executablePath;
+      const ompArgsPrefix = launchSpec.argsPrefix;
 
       const adapter = new OmpRuntimeAdapter();
       // Register the starting instance immediately so extension `session_start` dialogs
@@ -110,28 +107,32 @@ export class OmpSessionRegistry {
       let adapterPartialText = "";
       adapter.onEvent((ev) => {
         let appendedMessage: ChatMessage | null = null;
+        let forwardEvent = true;
         if (ev.type === "ready") {
           store.diagnostics.ompStatus = "ready";
           store.diagnostics.ompVersion = ev.metadata.ompVersion;
         } else if (ev.type === "message_update") {
           const next = extractStreamingUpdateText(ev.payload, adapterPartialText);
-          if (next !== null) {
-            adapterPartialText = next;
-          }
+          if (next !== null) adapterPartialText = next;
+          else forwardEvent = false;
         } else if (ev.type === "message_end") {
-          adapterPartialText = "";
-          const targetChat = store.chats.get(chatId);
-          const extracted = extractAssistantText(ev.message);
-          if (targetChat && extracted) {
-            const messageId = `omp-${Date.now()}-${targetChat.messages.length}`;
-            const parsedLinks = parseReplyLinks(extracted.text, messageId);
-            appendedMessage = store.appendAndPersistChatMessage(chatId, {
-              messageId,
-              role: extracted.role,
-              text: extracted.text,
-              links: parsedLinks.length > 0 ? parsedLinks : undefined,
-              isRestoredMessage: false,
-            });
+          if (!isUserFacingOmpMessage(ev.message)) {
+            forwardEvent = false;
+          } else {
+            adapterPartialText = "";
+            const targetChat = store.chats.get(chatId);
+            const extracted = extractAssistantText(ev.message);
+            if (targetChat && extracted) {
+              const messageId = `omp-${Date.now()}-${targetChat.messages.length}`;
+              const parsedLinks = parseReplyLinks(extracted.text, messageId);
+              appendedMessage = store.appendAndPersistChatMessage(chatId, {
+                messageId,
+                role: extracted.role,
+                text: extracted.text,
+                links: parsedLinks.length > 0 ? parsedLinks : undefined,
+                isRestoredMessage: false,
+              });
+            }
           }
         } else if (ev.type === "prompt_result") {
           const trimmedPartial = adapterPartialText.trim();
@@ -186,10 +187,8 @@ export class OmpSessionRegistry {
             void adapter.dispose();
           }
         }
-        this.deps.sendOmpEvent(chatId, ev);
-        if (appendedMessage) {
-          this.deps.broadcastChatMessage(chatId, appendedMessage);
-        }
+        if (forwardEvent) this.deps.sendOmpEvent(chatId, ev);
+        if (appendedMessage) this.deps.broadcastChatMessage(chatId, appendedMessage);
       });
 
       const userDataPath = this.deps.getUserDataPath();
