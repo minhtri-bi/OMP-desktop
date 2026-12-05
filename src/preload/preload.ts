@@ -6,6 +6,8 @@ import type {
   MessageFileLinkRequest,
   OmpAdapterEvent,
   PreviewBounds,
+  TerminalExitEvent,
+  TerminalOutputEvent,
   WorkspaceFsChangeEvent,
   WriteSourceFileRequest,
 } from "../shared/contracts";
@@ -23,6 +25,14 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:get-workspace-git-status", workspaceId),
   getWorkspaceGitDiff: (workspaceId: string, relativePath: string) =>
     ipcRenderer.invoke("omp-desktop:get-workspace-git-diff", workspaceId, relativePath),
+  createTerminalSession: (workspaceId: string, cols?: number, rows?: number) =>
+    ipcRenderer.invoke("omp-desktop:terminal-create", workspaceId, cols, rows),
+  writeTerminalInput: (sessionId: string, data: string) =>
+    ipcRenderer.invoke("omp-desktop:terminal-write", sessionId, data),
+  resizeTerminal: (sessionId: string, cols: number, rows: number) =>
+    ipcRenderer.invoke("omp-desktop:terminal-resize", sessionId, cols, rows),
+  killTerminalSession: (sessionId: string) =>
+    ipcRenderer.invoke("omp-desktop:terminal-kill", sessionId),
   resolveAndOpenLink: (request: MessageFileLinkRequest) =>
     ipcRenderer.invoke("omp-desktop:resolve-link", request),
   readSourceFile: (canonicalPath: string, owningBinding: ChatWorkspaceBinding) =>
@@ -87,6 +97,24 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.on("omp-desktop:open-quick-search", wrapped);
     return () => {
       ipcRenderer.removeListener("omp-desktop:open-quick-search", wrapped);
+    };
+  },
+  onTerminalOutput: (listener: (event: TerminalOutputEvent) => void) => {
+    const wrapped = (_ev: Electron.IpcRendererEvent, payload: TerminalOutputEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on("omp-desktop:terminal-output", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:terminal-output", wrapped);
+    };
+  },
+  onTerminalExit: (listener: (event: TerminalExitEvent) => void) => {
+    const wrapped = (_ev: Electron.IpcRendererEvent, payload: TerminalExitEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on("omp-desktop:terminal-exit", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:terminal-exit", wrapped);
     };
   },
 };
