@@ -1,6 +1,6 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #13) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #14) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
@@ -18,7 +18,7 @@ flowchart LR
     S25A["Stage 2.5A\nHarness v2.1 Sensors\n& Devin Gate ✅"]
     S25B["Stage 2.5B\nShell Modularization\n(PR #7) ✅"]
     S3["Stage 3\nWorkspace Dev Loop\n(PR #8-#12) ✅"]
-    S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees\n(4A ✅, 4B Active) 🔜"]
+    S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees\n(4A-4B ✅, 4C Active) 🔜"]
     S5["Stage 5\nVisible Browser Pro &\nNative Host Tools"]
     S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
 
@@ -42,6 +42,7 @@ flowchart LR
 | **Stage 3 / Slice 3C — Git Changed-Files Review Rail & Inline Diff** | PR #11 (`94058b9`) | Added read-only Main Git service (`execFile("git")` with `--`, `GIT_CEILING_DIRECTORIES`, `GIT_OPTIONAL_LOCKS=0`, `-z` status, `512 KiB` diff cap), owning-chat `Changes` sidebar rail (`ACC-10`, isolated from Explorer workspace switching & disabled in standalone chats), declarative zero-`innerHTML` inline diff tabs, composer-only review comment insertion (`ACC-08`), and unit + Electron E2E coverage. |
 | **Stage 3 / Slice 3D — Integrated Windows Terminal** | PR #12 (`a3a28e8`) | Froze [`docs/contracts/terminal-pty.md`](contracts/terminal-pty.md), added zero-native-addon `Win32JobObject`-supervised PowerShell terminal manager (`terminal-manager.ts`, `terminal-ipc.ts`, `terminal-ansi.ts`), declarative ANSI SGR terminal tab (`+ Terminal` disabled in standalone chats), and real Windows Electron `ACC-11` zero-orphan-process proof (70 unit tests, 7 E2E tests). |
 | **Stage 4 / Slice 4A — Pinned OMP `v19.4.4` Upgrade & `clear_context`** | PR #13 (`4bfe045`) | Bumped pinned OMP binary + SHA-256 to `v19.4.4` in CI and [`omp-runtime.md`](decisions/omp-runtime.md), upgraded [`omp-adapter.md`](contracts/omp-adapter.md) to v1.1, verified pre-negotiation `set_ask_dialog`, `No models available.` stderr detection, and `clear_context` RPC + `/clear` slash command (`ACC-14`, 72 unit tests, 7 E2E tests, real `v19.4.4` Windows CI probe). |
+| **Stage 4 / Slice 4B — Session Controls & Safe Declarative `<form>` Parser** | PR #14 (`ea38c78`) | Upgraded [`omp-adapter.md`](contracts/omp-adapter.md) to v1.2, shipped Model/Thinking/Approval status bar (`get_state`), `/clear` button, queued message steering (`steer`/`follow_up`/`remove`/`promote`), pure zero-`DOMParser`/zero-`innerHTML` allowlisted HTML `<form>` parser (`safe-form-parser.ts`) + declarative renderer (`dialog-form-card.ts`), and `ACC-13` unit + E2E XSS proof (75 unit tests, 8 E2E tests). |
 
 ---
 
@@ -70,8 +71,8 @@ flowchart LR
   - Updated [`docs/decisions/omp-runtime.md`](decisions/omp-runtime.md) and [`docs/contracts/omp-adapter.md`](contracts/omp-adapter.md) (`v1.1`) for pinned OMP `v19.4.4` (verified SHA-256).
 - **Independent worktree slices:**
   1. **Slice 4A — Pinned OMP `v19.4.4` Upgrade & Startup Ordering *(DONE — PR #13 `4bfe045`)*:** Bumped pinned OMP release + SHA-256 in CI and ADR; verified `set_ask_dialog` immediately after `ready`; added `clear_context` RPC support, `/clear` command, and probe/E2E (`ACC-14`) coverage.
-  2. **Slice 4B — Session Controls & Declarative `<form>` Parser *(Active Slice — `work/stage4b-session-controls`)*:** Model/thinking/approval status bar (read via RPC `get_state`), queued message steering (`steer`/`followUp`/`remove`/`promote`), `/clear` button via `clear_context`, and an allowlisted AST/DOM declarative renderer for `extension_ui_request (method: "form")` (zero `innerHTML`, zero `DOMParser`, `ACC-13`).
-  3. **Slice 4C — Multi-Session & Git Worktree Mission Control:** Live status badges across parallel project chats (`Idle` / `Streaming` / `Waiting for Approval`) and one-click creation of isolated `.worktrees/` project sessions.
+  2. **Slice 4B — Session Controls & Declarative `<form>` Parser *(DONE — PR #14 `ea38c78`)*:** Model/thinking/approval status bar (read via RPC `get_state`), queued message steering (`steer`/`followUp`/`remove`/`promote`), `/clear` button via `clear_context`, and an allowlisted AST/DOM declarative renderer for `extension_ui_request (method: "form")` (zero `innerHTML`, zero `DOMParser`, `ACC-13`).
+  3. **Slice 4C — Multi-Session & Git Worktree Mission Control *(Active Slice — `work/stage4c-mission-control`)*:** Per-chat preview tab isolation (`ACC-12`), live status badges across parallel project chats (`Idle` / `Streaming` / `Approval`), and one-click creation of isolated `.worktrees/` project sessions.
 - **New acceptance tests:**
   - `ACC-12`: Two concurrent project chats in separate workspaces keep streams, approval cards, and preview tabs completely isolated.
   - `ACC-13`: Untrusted `form` dialog payload containing `<script>`, `onerror=`, or `javascript:` is neutralized while valid inputs still submit cleanly.
