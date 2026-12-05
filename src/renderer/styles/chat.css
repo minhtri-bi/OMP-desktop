@@ -410,6 +410,17 @@
 }
 
 /* Centered Readable Reading Column (< 78ch) When Right Pane Is Collapsed */
+.workspace-grid.right-pane-collapsed .chat-header {
+  width: min(calc(100% - 32px), var(--clay-chat-measure));
+  margin-inline: auto;
+  padding-inline: 2px;
+}
+
+.workspace-grid.right-pane-collapsed .session-controls-bar {
+  width: min(calc(100% - 32px), var(--clay-chat-measure));
+  margin: 0 auto 6px;
+}
+
 .workspace-grid.right-pane-collapsed .chat-transcript > .message-card {
   width: 100%;
   max-width: var(--clay-chat-measure);

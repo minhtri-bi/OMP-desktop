@@ -206,24 +206,26 @@
   box-shadow: var(--clay-shadow-sm);
 }
 
-.workspace-select-btn {
+.workspace-row .workspace-select-btn {
   flex: 1;
   min-width: 0;
   width: auto;
+  padding-right: 4px;
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 
-.workspace-select-btn:hover,
-.workspace-select-btn.active {
+.workspace-row .workspace-select-btn:hover,
+.workspace-row .workspace-select-btn.active {
   background: transparent;
   border-color: transparent;
   box-shadow: none;
 }
 
-.workspace-select-btn.active {
+.workspace-row .workspace-select-btn.active {
   color: var(--clay-accent-ink);
+  font-weight: 600;
 }
 
 .workspace-item-label {

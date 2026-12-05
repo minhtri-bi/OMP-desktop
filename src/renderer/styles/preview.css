@@ -17,8 +17,8 @@
 }
 
 .preview-pane-header {
-  height: 44px;
-  padding: 0 8px;
+  min-height: 44px;
+  padding: 4px 8px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -30,13 +30,16 @@
 .tab-strip {
   flex: 1;
   min-width: 0;
-  height: 100%;
-  padding: 0 2px;
+  padding: 2px 2px;
   display: flex;
   align-items: center;
   gap: 6px;
   background: transparent;
   overflow-x: auto;
+}
+
+.tab-strip::-webkit-scrollbar {
+  height: 5px;
 }
 
 .preview-collapse-btn {
@@ -748,14 +751,14 @@
 }
 
 .browser-url-form {
-  flex: 1 1 160px;
-  min-width: 120px;
+  flex: 1 1 240px;
+  min-width: 190px;
 }
 
 .browser-url-form .url-input {
-  flex: 1 1 80px;
+  flex: 1 1 130px;
   width: 0;
-  min-width: 80px;
+  min-width: 120px;
 }
 
 .browser-profile-badge {
