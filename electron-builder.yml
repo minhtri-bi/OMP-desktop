@@ -1,0 +1,43 @@
+appId: com.ompdesktop.app
+productName: OMP Desktop
+directories:
+  output: release
+asar: true
+asarUnpack:
+  - "node_modules/koffi/**/*"
+  - "node_modules/@koromix/**/*"
+  - "**/*.node"
+files:
+  - "dist/**/*"
+  - "package.json"
+  - "node_modules/koffi/**/*"
+  - "node_modules/@koromix/**/*"
+  - "!dist/**/*.map"
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+afterPack: scripts/after-pack-fuses.cjs
+win:
+  icon: build/icon.ico
+  signAndEditExecutable: true
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  artifactName: "OMP-Desktop-${version}-Setup-x64.${ext}"
+portable:
+  artifactName: "OMP-Desktop-${version}-Portable-x64.${ext}"

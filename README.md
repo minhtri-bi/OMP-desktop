@@ -62,6 +62,7 @@ Accepted decisions, frozen shared contracts, and Harness v2 templates governing 
 | Desktop and browser host | [`docs/decisions/browser-host.md`](docs/decisions/browser-host.md) | [`docs/contracts/file-reference-and-preview.md`](docs/contracts/file-reference-and-preview.md) |
 | Folder and chat workflow | [`docs/decisions/workspace-ux.md`](docs/decisions/workspace-ux.md) | [`docs/contracts/file-reference-and-preview.md`](docs/contracts/file-reference-and-preview.md), [`tests/fixtures/`](tests/fixtures/README.md) |
 | Harness v2 & roadmap | [`docs/design.md`](docs/design.md), [`docs/roadmap.md`](docs/roadmap.md) | [`docs/templates/sprint-contract.md`](docs/templates/sprint-contract.md), [`docs/templates/evaluator-checklist.md`](docs/templates/evaluator-checklist.md), [`scripts/check-arch.mjs`](scripts/check-arch.mjs), [`scripts/check-docs-sync.mjs`](scripts/check-docs-sync.mjs) |
+| Packaging & Electron Fuses | [`docs/decisions/packaging-and-fuses.md`](docs/decisions/packaging-and-fuses.md) | [`electron-builder.yml`](electron-builder.yml), [`scripts/fuses-policy.mjs`](scripts/fuses-policy.mjs), [`scripts/verify-packaged-win.mjs`](scripts/verify-packaged-win.mjs) |
 
 The first integrated path opens a folder and displays files from its chat in the right-hand pane. Switching to standalone chat preserves each chat's own context. Both use the same OMP adapter.
 
@@ -93,11 +94,23 @@ To launch the desktop app locally on Windows:
 npm start
 ```
 
-The [Verify workflow](.github/workflows/verify.yml) runs on Windows (`windows-2022`) for PRs targeting `main` and pushes to `main`. It verifies the SHA-256 of the pinned OMP release, checks project/effective OMP task and worktree settings, checks `.gitignore` and tracked-file cleanliness, runs the zero-cost OMP RPC protocol probe (`--mode rpc` and `--mode rpc-ui`), runs the Harness v2 computational sensors (`check:harness-static`, `check:arch`, `check:docs`), and runs the Windows Electron typecheck, build, unit tests, and Playwright E2E acceptance suite (`ACC-01`–`ACC-08`) against isolated fixtures in [`tests/fixtures/`](tests/fixtures/README.md). It does not send any paid LLM prompts.
+### Windows Packaging (`v1.0.0-rc.1`, unsigned local RC)
+
+Build unsigned Windows x64 NSIS Setup and Portable `.exe` installers locally with locked Electron Fuses (`RunAsNode=false`, `EnableEmbeddedAsarIntegrityValidation=true`, `OnlyLoadAppFromAsar=true`, etc.) and unpacked native `koffi` support:
+
+```powershell
+$env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+npm run pack:win
+npm run verify:pack:win -- --installers
+```
+
+Artifacts are written to the gitignored `release/` directory (`OMP-Desktop-1.0.0-rc.1-Setup-x64.exe` and `OMP-Desktop-1.0.0-rc.1-Portable-x64.exe`).
+
+The [Verify workflow](.github/workflows/verify.yml) runs on Windows (`windows-2022`) for PRs targeting `main` and pushes to `main`. It verifies the SHA-256 of the pinned OMP release, checks project/effective OMP task and worktree settings, checks `.gitignore` and tracked-file cleanliness, runs the zero-cost OMP RPC protocol probe (`--mode rpc` and `--mode rpc-ui`), runs the Harness v2 computational sensors (`check:harness-static`, `check:arch`, `check:docs`, `check:fuses`), runs the Windows Electron typecheck, build, unit tests, and Playwright E2E acceptance suite against isolated fixtures in [`tests/fixtures/`](tests/fixtures/README.md), and builds + audits the unpacked Windows Electron RC binary (`pack:win:dir` + `verify:pack:win`). It does not send any paid LLM prompts.
 
 For every feature, name the new behavior and the existing behavior that must remain intact. Add the smallest deterministic check that protects each affected path, complete an independent review pass with [`docs/templates/evaluator-checklist.md`](docs/templates/evaluator-checklist.md), and separately confirm native UI behavior in the running Windows app.
 
 After the local check, commit owned changes with OMP's selective commit tool (or scoped `git add <owned-paths> && git commit` when local OMP extensions are unavailable). Push the task branch to the approved `origin`, then open or update one PR targeting `main` with the [review template](.github/pull_request_template.md). The project owner reviews and merges. If `origin/main` does not exist, ask the owner to authorize its initial seed; do not push the task branch first and accidentally set it as the default.
 
-Missing, skipped, or failed required checks are not a pass. Report the exact commands, results, and tested commit. [GitHub check triage](.omp/AGENTS.md#required-skill-routing) verifies the remote run separately from local checks. The workflow does not enforce a GitHub ruleset by itself. Packaging, signing, publishing, and deployment are not configured and require separate approval.
+Missing, skipped, or failed required checks are not a pass. Report the exact commands, results, and tested commit. [GitHub check triage](.omp/AGENTS.md#required-skill-routing) verifies the remote run separately from local checks. The workflow does not enforce a GitHub ruleset by itself. Unsigned local RC packaging is configured; Authenticode code signing, GitHub Release publishing, and deployment remain gated and require separate owner approval.
 
