@@ -323,14 +323,15 @@ export class IsolatedPreviewManager {
         return { action: "deny" };
       });
 
-      // Route Ctrl/Cmd+P back to the desktop shell without adding any preload or IPC bridge.
+      // Route Ctrl/Cmd+P and Ctrl/Cmd+K back to the desktop shell without adding any preload or IPC bridge.
       view.webContents.on("before-input-event", (event, input) => {
+        const key = input.key.toLowerCase();
         if (
           input.type === "keyDown" &&
           (input.control || input.meta) &&
           !input.alt &&
           !input.shift &&
-          input.key.toLowerCase() === "p"
+          (key === "p" || key === "k")
         ) {
           event.preventDefault();
           this.onRequestQuickSearch?.();

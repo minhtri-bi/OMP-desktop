@@ -1,9 +1,11 @@
 import type { ChatWorkspaceBinding, FolderEntry } from "../../shared/contracts";
 import { getActiveTab, type ShellContext } from "../state/shell-state";
+import { installModalFocusTrap } from "./a11y-overlay";
 
 type ProjectBinding = Extract<ChatWorkspaceBinding, { kind: "project" }>;
 
 let keydownCleanup: (() => void) | null = null;
+let previouslyFocusedEl: HTMLElement | null = null;
 let loadSeq = 0;
 
 export function isScopedFolderPopoverOpen(ctx: ShellContext): boolean {
@@ -47,7 +49,9 @@ export async function closeScopedFolderPopover(
     if (activeTab && (activeTab.kind === "html-isolated-browser" || activeTab.kind === "browser")) {
       await ctx.activateTab(state.activeTabKey);
     }
+    previouslyFocusedEl?.focus();
   }
+  previouslyFocusedEl = null;
 }
 
 export async function openScopedFolderPopover(
@@ -56,6 +60,7 @@ export async function openScopedFolderPopover(
   initialRelativeDir: string,
 ): Promise<void> {
   const { els, state, api } = ctx;
+  previouslyFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   ctx.hideSiblingPopover();
   await ctx.closeQuickSearch({ restoreIsolatedView: false });
   if (keydownCleanup) {
@@ -157,14 +162,9 @@ export async function openScopedFolderPopover(
     }
   };
 
-  const onKeyDown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      void closeScopedFolderPopover(ctx);
-    }
-  };
-  window.addEventListener("keydown", onKeyDown);
-  keydownCleanup = () => window.removeEventListener("keydown", onKeyDown);
+  keydownCleanup = installModalFocusTrap(card, () => {
+    void closeScopedFolderPopover(ctx);
+  });
 
   const renderDir = async (relDir: string): Promise<void> => {
     const mySeq = ++loadSeq;

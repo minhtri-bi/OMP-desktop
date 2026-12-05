@@ -2012,3 +2012,107 @@ rl.on("close", () => process.exit(0));
     fs.rmSync(stage5bDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   }
 });
+
+test("Slice 5C (ACC-16): Modal/popover focus traps, keyboard tab navigation, and Windows WebContentsView Z-order/airspace restore", async () => {
+  const getVisibleIsolatedViewState = async () =>
+    electronApp.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) return { visibleCount: 0, width: 0, height: 0 };
+      const children = win.contentView.children as Array<{
+        getVisible?: () => boolean;
+        getBounds?: () => { width: number; height: number };
+      }>;
+      const visible = children.filter((c) => typeof c.getVisible === "function" && c.getVisible());
+      const firstBounds = visible[0]?.getBounds?.() ?? { width: 0, height: 0 };
+      return { visibleCount: visible.length, width: firstBounds.width, height: firstBounds.height };
+    });
+
+  // Ensure we are on Workspace A project chat and open the isolated HTML preview (live WebContentsView)
+  await page.getByTestId("chat-item-chat-restored-workspace-a-001").click();
+  await page.getByTestId("workspace-item-ws-fixture-a").click();
+  await page.getByTestId("chat-link-link-html").click();
+  await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+  const initialView = await getVisibleIsolatedViewState();
+  expect(initialView.visibleCount).toBe(1);
+  expect(initialView.width).toBeGreaterThan(100);
+  expect(initialView.height).toBeGreaterThan(100);
+
+  // 1. Ctrl+K Quick Search hides WebContentsView, traps Tab/Shift+Tab inside modal, and Escape restores WebContentsView
+  await page.keyboard.press("Control+k");
+  await expect(page.getByTestId("quick-search-modal")).toBeVisible();
+  await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(0);
+
+  for (let i = 0; i < 6; i += 1) {
+    await page.keyboard.press("Tab");
+    const insideQuickSearch = await page.evaluate(() => {
+      const modal = document.getElementById("quick-search-modal");
+      return Boolean(modal && document.activeElement && modal.contains(document.activeElement));
+    });
+    expect(insideQuickSearch).toBe(true);
+  }
+  await page.keyboard.press("Shift+Tab");
+  const insideQuickSearchBack = await page.evaluate(() => {
+    const modal = document.getElementById("quick-search-modal");
+    return Boolean(modal && document.activeElement && modal.contains(document.activeElement));
+  });
+  expect(insideQuickSearchBack).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("quick-search-modal")).toBeHidden();
+  await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+  const afterQuickSearch = await getVisibleIsolatedViewState();
+  expect(afterQuickSearch.visibleCount).toBe(1);
+  expect(afterQuickSearch.width).toBeGreaterThan(100);
+
+  // 2. Breadcrumb sibling popover hides WebContentsView, supports ArrowDown, and Escape restores WebContentsView
+  await page.getByTestId("breadcrumb-browsable-0").click();
+  await expect(page.getByTestId("breadcrumb-siblings")).toBeVisible();
+  await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(0);
+
+  await page.keyboard.press("ArrowDown");
+  const insideSiblings = await page.evaluate(() => {
+    const pop = document.getElementById("breadcrumb-siblings");
+    return Boolean(pop && document.activeElement && pop.contains(document.activeElement));
+  });
+  expect(insideSiblings).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("breadcrumb-siblings")).toBeHidden();
+  await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+  const afterBreadcrumbs = await getVisibleIsolatedViewState();
+  expect(afterBreadcrumbs.visibleCount).toBe(1);
+  expect(afterBreadcrumbs.width).toBeGreaterThan(100);
+
+  // 3. Worktree modal hides WebContentsView, traps Tab/Shift+Tab inside modal, and Escape restores WebContentsView
+  await page.getByTestId("new-worktree-btn").click();
+  await expect(page.getByTestId("worktree-modal")).toBeVisible();
+  await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(0);
+
+  for (let i = 0; i < 6; i += 1) {
+    await page.keyboard.press("Tab");
+    const insideWorktree = await page.evaluate(() => {
+      const modal = document.getElementById("worktree-modal");
+      return Boolean(modal && document.activeElement && modal.contains(document.activeElement));
+    });
+    expect(insideWorktree).toBe(true);
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("worktree-modal")).toBeHidden();
+  await expect(page.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+  const afterWorktree = await getVisibleIsolatedViewState();
+  expect(afterWorktree.visibleCount).toBe(1);
+  expect(afterWorktree.width).toBeGreaterThan(100);
+
+  // 4. Roving tabindex + ArrowLeft/ArrowRight keyboard tab switching in the shared tab strip
+  await page.getByTestId("chat-link-link-source").click();
+  await expect(page.getByTestId("source-viewer")).toBeVisible();
+  const activeTabBtn = page.locator('#tab-strip [role="tab"][aria-selected="true"]');
+  await activeTabBtn.focus();
+  const beforeTitle = await activeTabBtn.textContent();
+
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator('#tab-strip [role="tab"][aria-selected="true"]')).not.toHaveText(beforeTitle ?? "");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator('#tab-strip [role="tab"][aria-selected="true"]')).toHaveText(beforeTitle ?? "");
+  await expect(page.getByTestId("source-viewer")).toBeVisible();
+});

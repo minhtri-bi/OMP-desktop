@@ -117,6 +117,13 @@ body {
 }
 
 .btn:focus-visible,
+.icon-btn:focus-visible,
+.nav-item:focus-visible,
+.overlay-item:focus-visible,
+.quick-search-input:focus-visible,
+.url-input:focus-visible,
+.composer-input:focus-visible,
+.git-change-row:focus-visible,
 .tab-btn:focus-visible,
 .file-chip:focus-visible,
 .tree-row:focus-visible,
