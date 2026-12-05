@@ -6,6 +6,7 @@ import type {
   MessageFileLinkRequest,
   OmpAdapterEvent,
   PreviewBounds,
+  WorkspaceFsChangeEvent,
 } from "../shared/contracts";
 
 const bridge: DesktopBridgeApi = {
@@ -15,6 +16,8 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:create-project-chat", workspaceId),
   listDirectory: (workspaceRoot: string, relativeDir: string) =>
     ipcRenderer.invoke("omp-desktop:list-directory", workspaceRoot, relativeDir),
+  searchWorkspaceFiles: (workspaceId: string, query: string, limit?: number) =>
+    ipcRenderer.invoke("omp-desktop:search-workspace-files", workspaceId, query, limit),
   resolveAndOpenLink: (request: MessageFileLinkRequest) =>
     ipcRenderer.invoke("omp-desktop:resolve-link", request),
   readSourceFile: (canonicalPath: string, owningBinding: ChatWorkspaceBinding) =>
@@ -59,6 +62,15 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.on("omp-desktop:omp-event", wrapped);
     return () => {
       ipcRenderer.removeListener("omp-desktop:omp-event", wrapped);
+    };
+  },
+  onWorkspaceFsChanged: (listener: (event: WorkspaceFsChangeEvent) => void) => {
+    const wrapped = (_ev: Electron.IpcRendererEvent, payload: WorkspaceFsChangeEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on("omp-desktop:workspace-fs-changed", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:workspace-fs-changed", wrapped);
     };
   },
 };

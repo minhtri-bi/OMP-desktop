@@ -39,6 +39,12 @@
           "expectedOutcome": "html-isolated-browser"
         },
         {
+          "id": "link-folder-docs",
+          "label": "docs/",
+          "rawTarget": "docs",
+          "expectedOutcome": "folder-explorer"
+        },
+        {
           "id": "link-stale",
           "label": "deleted.pdf",
           "rawTarget": "docs/deleted.pdf",

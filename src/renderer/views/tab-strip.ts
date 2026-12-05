@@ -24,6 +24,14 @@ export function renderTabStrip(ctx: ShellContext): void {
     const label = document.createElement("span");
     label.textContent = tab.title;
     btn.append(kindTag, label);
+    if (tab.externallyModified) {
+      const dot = document.createElement("span");
+      dot.className = "tab-modified-dot";
+      dot.title = "Changed on disk";
+      dot.setAttribute("aria-label", "Changed on disk");
+      dot.textContent = "●";
+      btn.append(dot);
+    }
     btn.addEventListener("click", async () => {
       await ctx.activateTab(tab.tabKey);
     });

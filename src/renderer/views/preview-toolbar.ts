@@ -89,6 +89,28 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
     info.textContent = `${tab.sourceData?.language ?? "text"} · ${tab.sourceData?.lineCount ?? 0} lines${anchorText}`;
     left.append(info);
     els.previewToolbarEl.append(left);
+
+    if (tab.externallyModified) {
+      const right = document.createElement("div");
+      right.className = "toolbar-group";
+
+      const badge = document.createElement("span");
+      badge.className = "external-change-badge";
+      badge.dataset.testid = "source-external-change-badge";
+      badge.textContent = "Changed on disk";
+
+      const reloadBtn = document.createElement("button");
+      reloadBtn.type = "button";
+      reloadBtn.className = "btn btn-subtle";
+      reloadBtn.dataset.testid = "source-reload-btn";
+      reloadBtn.textContent = "Reload";
+      reloadBtn.addEventListener("click", () => {
+        void ctx.reloadSourceTab(tab.tabKey);
+      });
+
+      right.append(badge, reloadBtn);
+      els.previewToolbarEl.append(right);
+    }
     return;
   }
 

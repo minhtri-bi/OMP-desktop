@@ -115,7 +115,7 @@ Detailed fixtures live in [`tests/fixtures/`](../../tests/fixtures/README.md) an
 3. Switch to Standalone chat → Workspace A's context remains preserved; standalone chat opens its explicitly attached file, rejects unattached local paths, and disables in-app parent-folder breadcrumb browsing.
 4. Click a stale/deleted link (`docs/deleted.pdf`), a traversal link (`../outside-workspace/secret.txt`), a prefix-collision path (`../workspace-a-other/file.txt`), a symlink/junction pointing outside Workspace A, and a UNC path (`\\127.0.0.1\c$\Windows\win.ini`) → every one shows a clear error and opens **zero** unintended files.
 
-## Open items before implementation
+## Resolved items
 
-- [ ] Confirm whether clicking a folder link inside a restored chat from Workspace A (while Workspace B is currently visible in the sidebar) switches the file explorer to Workspace A or opens a scoped explorer popover for Workspace A.
-- [x] Signed off on [`docs/contracts/file-reference-and-preview.md`](../contracts/file-reference-and-preview.md).
+- [x] Confirmed cross-project folder-link behavior: clicking a folder link inside a chat whose workspace matches the currently visible sidebar workspace expands all ancestor segments and reveals/highlights that folder directly in the left File Explorer. Clicking a folder link inside a chat from Workspace A while Workspace B is visible in the sidebar opens a **scoped folder popover** for `Workspace A / <folder>` (preserving Workspace B in the sidebar) with clickable entries resolved strictly against Workspace A's `owningBinding`, plus an explicit **"Switch Explorer to `<Workspace A>`"** action button.
+- [x] Signed off on [`docs/contracts/file-reference-and-preview.md`](../contracts/file-reference-and-preview.md) and [`docs/contracts/workspace-editor-and-diff.md`](../contracts/workspace-editor-and-diff.md).

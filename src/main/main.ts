@@ -1,13 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { app, BrowserWindow } from "electron";
-import type { ChatMessage, OmpAdapterEvent } from "../shared/contracts";
+import type { ChatMessage, OmpAdapterEvent, WorkspaceFsChangeEvent } from "../shared/contracts";
 import { MainAppStore } from "./app-store";
 import { registerOmpIpcHandlers } from "./ipc/omp-ipc";
 import { registerPreviewIpcHandlers } from "./ipc/preview-ipc";
 import { registerWorkspaceIpcHandlers } from "./ipc/workspace-ipc";
 import { IsolatedPreviewManager, registerPreviewProtocolScheme } from "./preview-manager";
 import { OmpSessionRegistry } from "./session-registry";
+import { WorkspaceWatcherManager } from "./workspace-watcher";
 
 // Must be called synchronously BEFORE app.whenReady()
 registerPreviewProtocolScheme();
@@ -39,6 +40,14 @@ function sendOmpEvent(chatId: string, event: OmpAdapterEvent): void {
   }
 }
 
+function sendWorkspaceFsChanged(event: WorkspaceFsChangeEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("omp-desktop:workspace-fs-changed", event);
+  }
+}
+
+const workspaceWatcher = new WorkspaceWatcherManager(sendWorkspaceFsChanged);
+
 const sessionRegistry = new OmpSessionRegistry({
   store,
   getUserDataPath: () => app.getPath("userData"),
@@ -51,6 +60,9 @@ function registerIpcHandlers(): void {
     store,
     getMainWindow: () => mainWindow,
     getPreviewManager: () => previewManager,
+    onWorkspaceAdded: (ws) => {
+      workspaceWatcher.watchWorkspace(ws.workspaceId, ws.workspaceRoot);
+    },
   });
   registerPreviewIpcHandlers({
     getPreviewManager: () => previewManager,
@@ -117,6 +129,7 @@ if (!hasSingleInstanceLock) {
   app.whenReady().then(async () => {
     store.initStore(app.getPath("userData"));
     store.initializeFixtureOrDefaultState(path.resolve(__dirname, "..", ".."));
+    workspaceWatcher.syncWorkspaces(store.workspaces.values());
     registerIpcHandlers();
     await createMainWindow();
   });
@@ -131,6 +144,7 @@ if (!hasSingleInstanceLock) {
     }
     quitPhase = "disposing";
     store.persistState();
+    workspaceWatcher.disposeAll();
     previewManager?.disposeAll();
     void sessionRegistry.disposeAll().finally(() => {
       quitPhase = "ready";

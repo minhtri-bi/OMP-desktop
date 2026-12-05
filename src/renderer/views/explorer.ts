@@ -1,27 +1,36 @@
 import type { ChatWorkspaceBinding, FolderEntry } from "../../shared/contracts";
 import { getActiveWorkspace, type ShellContext } from "../state/shell-state";
 
+let renderSequence = 0;
+
 export async function renderFileTree(ctx: ShellContext): Promise<void> {
+  const mySeq = ++renderSequence;
   const { state, els, api } = ctx;
   const ws = getActiveWorkspace(state);
-  els.fileTreeEl.innerHTML = "";
   if (!ws) {
+    els.fileTreeEl.innerHTML = "";
     els.explorerHeadingEl.textContent = "Explorer";
     return;
   }
-  els.explorerHeadingEl.textContent = `Explorer · ${ws.displayName}`;
 
   if (!state.expandedDirsByWorkspace.has(ws.workspaceId)) {
     state.expandedDirsByWorkspace.set(ws.workspaceId, new Set(["docs", "src", "web"]));
   }
   const expanded = state.expandedDirsByWorkspace.get(ws.workspaceId)!;
+  const fragment = document.createDocumentFragment();
+  let revealedRowEl: HTMLButtonElement | null = null;
 
-  async function renderDir(relativeDir: string, depth: number): Promise<void> {
+  async function renderDir(relativeDir: string, depth: number): Promise<boolean> {
     const entries: FolderEntry[] = await api.listDirectory(ws!.workspaceRoot, relativeDir);
+    if (mySeq !== renderSequence) {
+      return false;
+    }
+
     for (const entry of entries) {
       const row = document.createElement("button");
       row.type = "button";
-      row.className = "tree-row";
+      const isRevealed = state.revealedTreePath === entry.relativePath;
+      row.className = isRevealed ? "tree-row revealed" : "tree-row";
       row.style.paddingLeft = `${8 + depth * 14}px`;
       row.dataset.testid = `tree-entry-${entry.relativePath}`;
 
@@ -35,6 +44,7 @@ export async function renderFileTree(ctx: ShellContext): Promise<void> {
       row.append(icon, name);
 
       row.addEventListener("click", async () => {
+        state.revealedTreePath = null;
         if (entry.isDirectory) {
           if (expanded.has(entry.relativePath)) {
             expanded.delete(entry.relativePath);
@@ -59,12 +69,28 @@ export async function renderFileTree(ctx: ShellContext): Promise<void> {
         });
       });
 
-      els.fileTreeEl.append(row);
+      fragment.append(row);
+      if (isRevealed) {
+        revealedRowEl = row;
+      }
       if (isExpanded) {
-        await renderDir(entry.relativePath, depth + 1);
+        const ok = await renderDir(entry.relativePath, depth + 1);
+        if (!ok) {
+          return false;
+        }
       }
     }
+    return true;
   }
 
-  await renderDir("", 0);
+  const completed = await renderDir("", 0);
+  if (!completed || mySeq !== renderSequence) {
+    return;
+  }
+
+  els.explorerHeadingEl.textContent = `Explorer · ${ws.displayName}`;
+  els.fileTreeEl.replaceChildren(fragment);
+  if (revealedRowEl) {
+    (revealedRowEl as HTMLButtonElement).scrollIntoView({ block: "nearest" });
+  }
 }
