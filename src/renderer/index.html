@@ -53,38 +53,33 @@
       </header>
 
       <div id="workspace-grid" class="workspace-grid right-pane-collapsed" data-testid="workspace-grid">
-        <!-- Left Sidebar: Projects, File Explorer, and Chats -->
+        <!-- Left Sidebar: Unified Chat Tree, Git Changes, and File Explorer -->
         <aside class="sidebar" aria-label="Workspaces and chats">
-          <section class="sidebar-section">
-            <div class="section-header">
-              <h2>Projects</h2>
-              <button
-                id="new-worktree-btn"
-                class="btn-inline hidden"
-                type="button"
-                data-testid="new-worktree-btn"
-                title="Create isolated .worktrees/ project session"
-              >
-                + Worktree
-              </button>
-            </div>
-            <div id="workspace-list" class="item-list" data-testid="workspace-list"></div>
-          </section>
-
-          <section class="sidebar-section">
+          <section class="sidebar-section chat-tree-section">
             <div class="section-header">
               <h2>Chats</h2>
-              <button
-                id="new-project-chat-btn"
-                class="btn-inline hidden"
-                type="button"
-                data-testid="new-project-chat-btn"
-                title="Start a new independent chat for the active project"
-              >
-                + New Chat
-              </button>
+              <div class="section-header-actions">
+                <button
+                  id="new-worktree-btn"
+                  class="btn-inline hidden"
+                  type="button"
+                  data-testid="new-worktree-btn"
+                  title="Create isolated .worktrees/ project session"
+                >
+                  + Worktree
+                </button>
+                <button
+                  id="new-project-chat-btn"
+                  class="btn-inline hidden"
+                  type="button"
+                  data-testid="new-project-chat-btn"
+                  title="Start a new independent chat for the active project"
+                >
+                  + New Chat
+                </button>
+              </div>
             </div>
-            <div id="chat-list" class="item-list" data-testid="chat-list"></div>
+            <div id="chat-list" class="chat-tree" role="tree" data-testid="chat-list"></div>
           </section>
 
           <section id="git-rail-section" class="sidebar-section git-rail-section" data-testid="git-rail-section">

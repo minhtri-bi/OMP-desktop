@@ -2651,6 +2651,21 @@ test("Stage 6E: Collapsible right preview pane on demand and multiple independen
     await chat3Item.click();
     await expect(win.getByTestId("composer-input")).toHaveValue("Draft in workspace-a Chat 3");
 
+    // 7. Unified Chat Tree: direct standalone chat at top level, project chats nested under collapsible folder branches
+    await expect(win.locator('#chat-list > [data-testid="chat-item-chat-standalone-default"]')).toHaveCount(1);
+    const wsABranchChats = win.getByTestId("workspace-chats-ws-fixture-a");
+    await expect(wsABranchChats).toBeVisible();
+    await expect(wsABranchChats.getByTestId("chat-item-chat-restored-workspace-a-001")).toBeVisible();
+    await expect(wsABranchChats.locator(".chat-tree-child-item")).toHaveCount(3);
+    const wsBBranchChats = win.getByTestId("workspace-chats-ws-fixture-b");
+    await expect(wsBBranchChats.locator(".chat-tree-child-item")).toHaveCount(2);
+
+    // Collapsing & expanding folder branch toggles child chat visibility cleanly
+    await win.getByTestId("workspace-toggle-ws-fixture-a").click();
+    await expect(wsABranchChats).toBeHidden();
+    await win.getByTestId("workspace-toggle-ws-fixture-a").click();
+    await expect(wsABranchChats).toBeVisible();
+
     const persistedRaw = JSON.parse(
       fs.readFileSync(path.join(userData6e, "desktop-state.json"), "utf8"),
     ) as { chats: Array<{ chatId: string; title: string; owningBinding: { kind: string; workspaceId?: string } }> };

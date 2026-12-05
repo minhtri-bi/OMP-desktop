@@ -94,7 +94,6 @@ export interface ShellElements {
   previewPaneEl: HTMLElement;
   togglePreviewPaneBtn: HTMLButtonElement;
   collapsePreviewPaneBtn: HTMLButtonElement;
-  workspaceListEl: HTMLElement;
   newWorktreeBtn: HTMLButtonElement;
   chatListEl: HTMLElement;
   newProjectChatBtn: HTMLButtonElement;
@@ -165,6 +164,7 @@ export interface ShellState {
   openTabsByChatId: Map<string, OpenTab[]>;
   activeTabKeyByChatId: Map<string, string | null>;
   browserTabCounter: number;
+  collapsedWorkspaceIds: Set<string>;
   expandedDirsByWorkspace: Map<string, Set<string>>;
   revealedTreePath: string | null;
   turnActiveChats: Set<string>;
@@ -264,6 +264,7 @@ export function createShellState(): ShellState {
     openTabsByChatId: new Map<string, OpenTab[]>(),
     activeTabKeyByChatId: new Map<string, string | null>(),
     browserTabCounter: 0,
+    collapsedWorkspaceIds: new Set<string>(),
     expandedDirsByWorkspace: new Map<string, Set<string>>(),
     revealedTreePath: null,
     turnActiveChats: new Set<string>(),
@@ -285,7 +286,6 @@ export function queryShellElements(): ShellElements {
     previewPaneEl: document.getElementById("preview-pane")!,
     togglePreviewPaneBtn: document.getElementById("toggle-preview-pane-btn") as HTMLButtonElement,
     collapsePreviewPaneBtn: document.getElementById("collapse-preview-pane-btn") as HTMLButtonElement,
-    workspaceListEl: document.getElementById("workspace-list")!,
     newWorktreeBtn: document.getElementById("new-worktree-btn") as HTMLButtonElement,
     chatListEl: document.getElementById("chat-list")!,
     newProjectChatBtn: document.getElementById("new-project-chat-btn") as HTMLButtonElement,

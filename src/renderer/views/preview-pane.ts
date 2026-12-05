@@ -104,6 +104,10 @@ export async function switchActiveChat(ctx: ShellContext, nextChatId: string): P
     state.activeTabKeyByChatId.set(state.activeChatId, state.activeTabKey);
   }
   state.activeChatId = nextChatId;
+  const nextChat = state.chats.find((c) => c.chatId === nextChatId);
+  if (nextChat?.owningBinding.kind === "project") {
+    state.collapsedWorkspaceIds.delete(nextChat.owningBinding.workspaceId);
+  }
   let nextTabs = state.openTabsByChatId.get(nextChatId);
   if (!nextTabs) {
     nextTabs = [];
