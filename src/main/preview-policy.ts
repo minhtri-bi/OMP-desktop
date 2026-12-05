@@ -16,6 +16,7 @@ const BLOCKED_URI_SCHEMES = new Set([
   "chrome:",
   "chrome-extension:",
   "devtools:",
+  "omp-shell:",
 ]);
 
 export interface PreviewNavigationCheck {
