@@ -1,4 +1,4 @@
-import { normalizeBrowserUrlInput } from "../../shared/localhost-detector";
+import { DEFAULT_BROWSER_HOME_URL, normalizeBrowserUrlInput } from "../../shared/localhost-detector";
 import {
   getActiveTab,
   type OpenFileReferenceParams,
@@ -25,9 +25,6 @@ import {
 import { renderTerminalTab } from "./terminal-pane";
 
 export { reloadSourceTab, revertSourceTab, saveSourceTab };
-
-// Swap to DEFAULT_BROWSER_HOME_URL from ../../shared/localhost-detector once @browser-fixer lands
-const DEFAULT_BROWSER_URL = "https://www.google.com/";
 
 export function syncRightPaneLayout(ctx: ShellContext): void {
   const { state, els } = ctx;
@@ -279,9 +276,9 @@ export async function openBrowserTab(ctx: ShellContext, initialUrl?: string): Pr
   ctx.hideSiblingPopover();
   state.browserTabCounter += 1;
   const tabKey = `browser:${state.browserTabCounter}`;
-  const rawTarget = initialUrl && initialUrl.trim() ? initialUrl : DEFAULT_BROWSER_URL;
+  const rawTarget = initialUrl && initialUrl.trim() ? initialUrl : DEFAULT_BROWSER_HOME_URL;
   const normalized = normalizeBrowserUrlInput(rawTarget);
-  const url = /^https?:\/\//i.test(normalized) ? normalized : DEFAULT_BROWSER_URL;
+  const url = /^https?:\/\//i.test(normalized) ? normalized : DEFAULT_BROWSER_HOME_URL;
   const tab: OpenTab = {
     tabKey,
     kind: "browser",
@@ -416,7 +413,7 @@ export async function activateTab(
       const res = await api.openIsolatedView({
         tabKey: tab.tabKey,
         kind: tab.kind === "html-isolated-browser" ? "html-preview" : "browser",
-        url: tab.browserUrl ?? DEFAULT_BROWSER_URL,
+        url: tab.browserUrl ?? DEFAULT_BROWSER_HOME_URL,
         workspaceToken: tab.descriptor?.workspaceToken,
         allowExternalNetwork: tab.allowExternalNetwork ?? false,
         bounds,
