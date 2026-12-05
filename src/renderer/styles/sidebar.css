@@ -120,3 +120,84 @@
   text-align: center;
   flex-shrink: 0;
 }
+
+/* Git Changed-Files Review Rail */
+.git-rail-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.git-changes-list {
+  max-height: 156px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.git-rail-notice {
+  padding: 4px 8px;
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.git-change-row {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.git-change-row:hover {
+  background: var(--bg-hover);
+}
+
+.git-change-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.git-status-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.git-status-modified {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.git-status-added,
+.git-status-untracked {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.git-status-deleted {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.git-status-renamed {
+  background: #e0f2fe;
+  color: #075985;
+}

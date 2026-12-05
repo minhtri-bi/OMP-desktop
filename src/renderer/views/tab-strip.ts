@@ -19,7 +19,13 @@ export function renderTabStrip(ctx: ShellContext): void {
     const kindTag = document.createElement("span");
     kindTag.className = "tab-kind-tag";
     kindTag.textContent =
-      tab.kind === "html-isolated-browser" ? "html" : tab.kind === "browser" ? "web" : tab.kind;
+      tab.kind === "html-isolated-browser"
+        ? "html"
+        : tab.kind === "browser"
+          ? "web"
+          : tab.kind === "git-diff"
+            ? "diff"
+            : tab.kind;
 
     const label = document.createElement("span");
     label.textContent = tab.title;

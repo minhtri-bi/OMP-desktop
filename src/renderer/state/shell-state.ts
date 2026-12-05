@@ -7,6 +7,7 @@ import type {
   ResolvedPreviewDescriptor,
   SourceFileContent,
   WorkspaceDescriptor,
+  WorkspaceGitDiff,
 } from "../../shared/contracts";
 import type { OpenUrlPromptItem } from "../dialog-cards";
 import type { PdfPreviewController } from "../pdf-viewer";
@@ -20,11 +21,13 @@ declare global {
 
 export interface OpenTab {
   tabKey: string;
-  kind: "pdf" | "source" | "html-isolated-browser" | "browser";
+  kind: "pdf" | "source" | "git-diff" | "html-isolated-browser" | "browser";
   title: string;
   descriptor?: ResolvedPreviewDescriptor;
   owningBinding?: ChatWorkspaceBinding;
   sourceData?: SourceFileContent;
+  gitDiffData?: WorkspaceGitDiff;
+  gitRelativePath?: string;
   draftContent?: string;
   dirty?: boolean;
   saving?: boolean;
@@ -46,6 +49,11 @@ export interface ShellElements {
   newProjectChatBtn: HTMLButtonElement;
   explorerHeadingEl: HTMLElement;
   fileTreeEl: HTMLElement;
+  gitRailSectionEl: HTMLElement;
+  gitRailHeadingEl: HTMLElement;
+  gitChangesCountEl: HTMLElement;
+  gitRefreshBtn: HTMLButtonElement;
+  gitChangesListEl: HTMLElement;
   activeChatTitleEl: HTMLElement;
   activeChatScopeEl: HTMLElement;
   attachStandaloneBtn: HTMLElement;
@@ -69,6 +77,7 @@ export interface ShellElements {
   previewEmptyEl: HTMLElement;
   sourceConflictBannerEl: HTMLElement;
   sourceViewerEl: HTMLElement;
+  gitDiffViewerEl: HTMLElement;
   pdfViewerEl: HTMLElement;
   pdfCanvasEl: HTMLCanvasElement;
   isolatedViewHostEl: HTMLElement;
@@ -121,6 +130,13 @@ export interface ShellContext {
   renderWorkspaces: () => void;
   renderChatList: () => void;
   renderFileTree: () => Promise<void>;
+  renderGitRail: () => Promise<void>;
+  openGitDiffTab: (
+    owningBinding: Extract<ChatWorkspaceBinding, { kind: "project" }>,
+    relativePath: string,
+  ) => Promise<void>;
+  refreshGitDiffTab: (tabKey: string) => Promise<void>;
+  insertReviewCommentIntoComposer: (commentText: string) => void;
   renderOnboardingSlot: () => void;
   syncComposerStreamingControls: () => void;
   syncStreamingCardInTranscript: () => void;
@@ -175,6 +191,11 @@ export function queryShellElements(): ShellElements {
     newProjectChatBtn: document.getElementById("new-project-chat-btn") as HTMLButtonElement,
     explorerHeadingEl: document.getElementById("explorer-heading")!,
     fileTreeEl: document.getElementById("file-tree")!,
+    gitRailSectionEl: document.getElementById("git-rail-section")!,
+    gitRailHeadingEl: document.getElementById("git-rail-heading")!,
+    gitChangesCountEl: document.getElementById("git-changes-count")!,
+    gitRefreshBtn: document.getElementById("git-refresh-btn") as HTMLButtonElement,
+    gitChangesListEl: document.getElementById("git-changes-list")!,
     activeChatTitleEl: document.getElementById("active-chat-title")!,
     activeChatScopeEl: document.getElementById("active-chat-scope")!,
     attachStandaloneBtn: document.getElementById("attach-standalone-btn")!,
@@ -198,6 +219,7 @@ export function queryShellElements(): ShellElements {
     previewEmptyEl: document.getElementById("preview-empty")!,
     sourceConflictBannerEl: document.getElementById("source-conflict-banner")!,
     sourceViewerEl: document.getElementById("source-viewer")!,
+    gitDiffViewerEl: document.getElementById("git-diff-viewer")!,
     pdfViewerEl: document.getElementById("pdf-viewer")!,
     pdfCanvasEl: document.getElementById("pdf-canvas") as HTMLCanvasElement,
     isolatedViewHostEl: document.getElementById("isolated-view-host")!,

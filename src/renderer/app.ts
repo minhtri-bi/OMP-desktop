@@ -11,6 +11,7 @@ import { handleWorkspaceFsChanged } from "./state/workspace-events";
 import { hideSiblingPopover, renderBreadcrumbs } from "./views/breadcrumbs";
 import {
   clearError,
+  insertReviewCommentIntoComposer,
   renderActiveChat,
   renderChatDialogs,
   renderOnboardingSlot,
@@ -19,6 +20,8 @@ import {
   syncStreamingCardInTranscript,
 } from "./views/chat-pane";
 import { renderFileTree } from "./views/explorer";
+import { openGitDiffTab, refreshGitDiffTab } from "./views/git-diff-viewer";
+import { renderGitRail } from "./views/git-rail";
 import {
   activateTab,
   closeTab,
@@ -57,6 +60,10 @@ const ctx: ShellContext = {
   renderWorkspaces: () => renderWorkspaces(ctx),
   renderChatList: () => renderChatList(ctx),
   renderFileTree: () => renderFileTree(ctx),
+  renderGitRail: () => renderGitRail(ctx),
+  openGitDiffTab: (owningBinding, relativePath) => openGitDiffTab(ctx, owningBinding, relativePath),
+  refreshGitDiffTab: (tabKey) => refreshGitDiffTab(ctx, tabKey),
+  insertReviewCommentIntoComposer: (commentText) => insertReviewCommentIntoComposer(ctx, commentText),
   renderOnboardingSlot: () => renderOnboardingSlot(ctx),
   syncComposerStreamingControls: () => syncComposerStreamingControls(ctx),
   syncStreamingCardInTranscript: () => syncStreamingCardInTranscript(ctx),
@@ -102,6 +109,10 @@ els.quickSearchBtn.addEventListener("click", () => {
   void ctx.openQuickSearch();
 });
 
+els.gitRefreshBtn.addEventListener("click", () => {
+  void ctx.renderGitRail();
+});
+
 window.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "p") {
     ev.preventDefault();
@@ -145,6 +156,7 @@ els.openFolderBtn.addEventListener("click", async () => {
   ctx.renderChatList();
   ctx.renderActiveChat();
   await ctx.renderFileTree();
+  await ctx.renderGitRail();
 });
 
 els.newProjectChatBtn.addEventListener("click", async () => {
@@ -311,6 +323,7 @@ async function boot(): Promise<void> {
   ctx.renderChatList();
   ctx.renderActiveChat();
   await ctx.renderFileTree();
+  await ctx.renderGitRail();
 }
 
 void boot();

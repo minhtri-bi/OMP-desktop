@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -595,6 +595,72 @@ test("Slice 3B (ACC-09): CodeMirror 6 editor edit/revert/save (Ctrl+S), external
   expect(fs.readFileSync(outsideSecretPath, "utf8")).toContain("OUTSIDE_WORKSPACE_SENTINEL_DO_NOT_OPEN");
 
   // ACC-08 preserved: editing, saving, and conflict resolution emit zero OMP prompts or uploads
+  const diagnostics = await page.evaluate(() => window.ompDesktop.getDiagnostics());
+  expect(diagnostics.promptRequestCount).toBe(0);
+  expect(diagnostics.attachmentUploadCount).toBe(0);
+});
+
+test("Slice 3C (ACC-10): Git Changed-Files review rail follows owning workspace, renders inline hunks, inserts composer review comments, and isolates standalone chat", async () => {
+  const wsA = path.join(fixtureCopyRoot, "workspace-a");
+  const wsB = path.join(fixtureCopyRoot, "workspace-b");
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "E2E User",
+    GIT_AUTHOR_EMAIL: "e2e@example.com",
+    GIT_COMMITTER_NAME: "E2E User",
+    GIT_COMMITTER_EMAIL: "e2e@example.com",
+  };
+  const runGitSync = (cwd: string, args: string[]) => {
+    execFileSync("git", args, { cwd, windowsHide: true, stdio: "pipe", env: gitEnv });
+  };
+
+  // Initialize separate Git repos in workspace-a and workspace-b with distinct uncommitted edits
+  runGitSync(wsA, ["init"]);
+  runGitSync(wsA, ["add", "src/hello.ts"]);
+  runGitSync(wsA, ["commit", "-m", "init workspace-a"]);
+  fs.appendFileSync(path.join(wsA, "src", "hello.ts"), "\n// ACC10_WS_A_DIFF_LINE\n", "utf8");
+
+  runGitSync(wsB, ["init"]);
+  runGitSync(wsB, ["add", "notes.md"]);
+  runGitSync(wsB, ["commit", "-m", "init workspace-b"]);
+  fs.appendFileSync(path.join(wsB, "notes.md"), "\n// ACC10_WS_B_DIFF_LINE\n", "utf8");
+
+  // 1. Active chat is Workspace A while left sidebar Explorer is switched to Workspace B
+  await page.getByTestId("chat-item-chat-restored-workspace-a-001").click();
+  await page.getByTestId("workspace-item-ws-fixture-b").click();
+  await expect(page.getByTestId("explorer-heading")).toHaveText("Explorer · workspace-b");
+  await expect(page.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-a");
+
+  // ACC-10: Git rail MUST reflect Workspace A (the chat's owning workspace), NEVER Workspace B
+  await page.getByTestId("git-refresh-btn").click();
+  await expect(page.getByTestId("git-rail-heading")).toHaveText("Changes · workspace-a");
+  await expect(page.getByTestId("git-change-item-src/hello.ts")).toBeVisible();
+  await expect(page.getByTestId("git-change-item-notes.md")).toHaveCount(0);
+
+  // 2. Open inline diff tab in the shared right-hand tab strip
+  await page.getByTestId("git-change-item-src/hello.ts").click();
+  await expect(page.getByTestId("git-diff-viewer")).toBeVisible();
+  await expect(page.getByTestId("git-diff-meta")).toContainText("workspace-a / src/hello.ts");
+  await expect(page.getByTestId("git-diff-viewer").locator(".diff-line-add")).toContainText([
+    "// ACC10_WS_A_DIFF_LINE",
+  ]);
+
+  // 3. Insert targeted hunk review comment into chat composer WITHOUT auto-sending (ACC-08)
+  await page.getByTestId("composer-input").fill("");
+  await page.getByTestId("git-diff-comment-hunk-0").click();
+  await expect(page.getByTestId("composer-input")).toHaveValue(/Review `src\/hello\.ts#L\d+/);
+
+  // 4. "Open in Editor" switches to CodeMirror 6 for src/hello.ts cleanly
+  await page.getByTestId("git-diff-open-editor-btn").click();
+  await expect(page.getByTestId("source-viewer").locator(".cm-editor")).toBeVisible();
+
+  // 5. ACC-10 standalone isolation: switching to Standalone chat exposes zero Git state
+  await page.getByTestId("chat-item-chat-standalone-default").click();
+  await expect(page.getByTestId("git-rail-heading")).toHaveText("Changes");
+  await expect(page.getByTestId("git-rail-standalone-notice")).toBeVisible();
+  await expect(page.locator('[data-testid^="git-change-item-"]')).toHaveCount(0);
+
+  // ACC-08 preserved: Git diff review and composer insertion emit zero OMP prompts or uploads
   const diagnostics = await page.evaluate(() => window.ompDesktop.getDiagnostics());
   expect(diagnostics.promptRequestCount).toBe(0);
   expect(diagnostics.attachmentUploadCount).toBe(0);

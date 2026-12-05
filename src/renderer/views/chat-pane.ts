@@ -313,4 +313,22 @@ export function renderActiveChat(ctx: ShellContext): void {
   }
 
   syncStreamingCardInTranscript(ctx);
+  void ctx.renderGitRail();
+}
+
+export function insertReviewCommentIntoComposer(ctx: ShellContext, commentText: string): void {
+  const { state, els, api } = ctx;
+  const chat = getActiveChat(state);
+  if (!chat) return;
+
+  const existing = els.composerInput.value;
+  const separator = existing.length > 0 && !existing.endsWith("\n") ? "\n\n" : "";
+  const nextDraft = `${existing}${separator}${commentText}`;
+  els.composerInput.value = nextDraft;
+  chat.composerDraft = nextDraft;
+  void api.syncUiState({
+    draftUpdate: { chatId: chat.chatId, draft: nextDraft },
+  });
+  els.composerInput.focus();
+  els.composerInput.setSelectionRange(nextDraft.length, nextDraft.length);
 }
