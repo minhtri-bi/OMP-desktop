@@ -9,24 +9,22 @@ import type {
   PreviewBounds,
 } from "../shared/contracts";
 import { normalizeBrowserUrlInput } from "../shared/localhost-detector";
-import { canonicalizeExistingPath, normalizeForComparison, resolvePreviewSubresource } from "./path-resolver";
+import {
+  attachIsolatedViewEvents,
+  buildCleanBrowserUserAgent,
+  installIsolatedNetworkGuard,
+  installPreviewProtocolHandler,
+  installSessionPermissionDenial,
+  loadIsolatedViewUrl,
+  type PreviewScopeRegistration,
+} from "./browser-view-helper";
+import { canonicalizeExistingPath, normalizeForComparison } from "./path-resolver";
 import {
   buildIsolatedNavState,
   detachAndCloseView,
   resolveIdleHibernationMs,
 } from "./preview-hibernation";
-import {
-  mimeTypeForPath,
-  PREVIEW_PROTOCOL_SCHEME,
-  shouldAllowPreviewNetworkRequest,
-  validateNavigationUrl,
-} from "./preview-policy";
-
-interface ScopeRegistration {
-  token: string;
-  canonicalRoot: string;
-  singleFileOnlyCanonicalPath?: string;
-}
+import { PREVIEW_PROTOCOL_SCHEME, validateNavigationUrl } from "./preview-policy";
 
 interface ManagedIsolatedView {
   tabKey: string;
@@ -37,6 +35,7 @@ interface ManagedIsolatedView {
   hibernated: boolean;
   lastActiveAt: number;
   currentUrl: string;
+  loadFailureReported: boolean;
   bounds: PreviewBounds;
 }
 
@@ -58,7 +57,8 @@ export class IsolatedPreviewManager {
   private readonly profileDir: string;
   private readonly previewSession: Session;
   private readonly browserSession: Session;
-  private readonly scopesByToken = new Map<string, ScopeRegistration>();
+  private readonly browserUserAgent: string;
+  private readonly scopesByToken = new Map<string, PreviewScopeRegistration>();
   private readonly tokenByScopeKey = new Map<string, string>();
   private readonly views = new Map<string, ManagedIsolatedView>();
   private readonly viewMetaByWebContentsId = new Map<number, ManagedIsolatedView>();
@@ -91,89 +91,23 @@ export class IsolatedPreviewManager {
     this.previewSession = session.fromPartition("omp-preview-isolated");
     // Dedicated persistent profile for visible browser tabs (never shares shell or personal browser profile)
     this.browserSession = session.fromPartition("persist:omp-browser-default");
+    this.browserUserAgent = buildCleanBrowserUserAgent(this.browserSession.getUserAgent());
+    this.browserSession.setUserAgent(this.browserUserAgent);
 
-    this.installPermissionDenial(this.previewSession);
-    this.installPermissionDenial(this.browserSession);
-    this.installProtocolHandler();
-    this.installNetworkGuard(this.previewSession, "html-preview");
-    this.installNetworkGuard(this.browserSession, "browser");
+    installSessionPermissionDenial(this.previewSession);
+    installSessionPermissionDenial(this.browserSession);
+    installPreviewProtocolHandler(this.previewSession, (token) => this.scopesByToken.get(token));
+    installIsolatedNetworkGuard(this.previewSession, "html-preview", (id) =>
+      this.viewMetaByWebContentsId.get(id),
+    );
+    installIsolatedNetworkGuard(this.browserSession, "browser", (id) =>
+      this.viewMetaByWebContentsId.get(id),
+    );
 
     this.idleHibernationMs = resolveIdleHibernationMs(process.env.OMP_DESKTOP_VIEW_IDLE_MS);
     const sweepMs = Math.min(30_000, Math.max(100, Math.floor(this.idleHibernationMs / 2)));
     this.hibernationTimer = setInterval(() => this.hibernateIdleViews(), sweepMs);
     this.hibernationTimer.unref();
-  }
-
-  private installPermissionDenial(targetSession: Session): void {
-    targetSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
-      callback(false);
-    });
-    targetSession.setPermissionCheckHandler(() => false);
-    targetSession.setDevicePermissionHandler(() => false);
-  }
-
-  private installProtocolHandler(): void {
-    this.previewSession.protocol.handle(PREVIEW_PROTOCOL_SCHEME, async (request) => {
-      let parsed: URL;
-      try {
-        parsed = new URL(request.url);
-      } catch {
-        return new Response("Invalid preview URL", { status: 400 });
-      }
-
-      const token = parsed.hostname.toLowerCase();
-      const scope = this.scopesByToken.get(token);
-      if (!scope) {
-        return new Response("Unknown preview workspace scope", { status: 403 });
-      }
-
-      const resolved = resolvePreviewSubresource(
-        scope.canonicalRoot,
-        parsed.pathname,
-        scope.singleFileOnlyCanonicalPath,
-      );
-      if (!resolved.ok) {
-        return new Response(resolved.reason, { status: resolved.statusCode });
-      }
-
-      try {
-        const body = await fs.promises.readFile(resolved.canonicalPath);
-        return new Response(body, {
-          status: 200,
-          headers: {
-            "Content-Type": mimeTypeForPath(resolved.canonicalPath),
-            "X-Content-Type-Options": "nosniff",
-            "Cross-Origin-Resource-Policy": "same-origin",
-          },
-        });
-      } catch {
-        return new Response("Failed to read preview resource", { status: 404 });
-      }
-    });
-  }
-
-  private installNetworkGuard(targetSession: Session, defaultKind: "html-preview" | "browser"): void {
-    targetSession.webRequest.onBeforeRequest((details, callback) => {
-      const managed =
-        typeof details.webContentsId === "number"
-          ? this.viewMetaByWebContentsId.get(details.webContentsId)
-          : undefined;
-      if (!managed && details.url.startsWith("devtools://devtools/")) {
-        callback({ cancel: false });
-        return;
-      }
-      const decision = shouldAllowPreviewNetworkRequest({
-        requestUrl: details.url,
-        viewKind: managed?.kind ?? defaultKind,
-        workspaceToken: managed?.workspaceToken,
-        allowExternalNetwork: managed?.allowExternalNetwork ?? (defaultKind === "browser"),
-      });
-      if (!decision.allowed) {
-        callback({ cancel: true });
-        return;
-      }
-      callback({ cancel: false });
-    });
   }
 
   registerWorkspaceScope(workspaceRoot: string): { token: string; canonicalRoot: string } {
@@ -251,48 +185,21 @@ export class IsolatedPreviewManager {
         spellcheck: false,
       },
     });
+    if (managed.kind === "browser") {
+      view.webContents.setUserAgent(this.browserUserAgent);
+    }
     managed.view = view;
     managed.hibernated = false;
     managed.lastActiveAt = Date.now();
     this.viewMetaByWebContentsId.set(view.webContents.id, managed);
 
-    view.webContents.on("will-navigate", (event, nextUrl) => {
-      const check = validateNavigationUrl(nextUrl, managed.kind, managed.workspaceToken);
-      if (!check.allowed) {
-        event.preventDefault();
-        this.onBlockedNavigation(managed.tabKey, nextUrl, check.reason ?? "Blocked URI.");
-      }
+    attachIsolatedViewEvents(view, managed, {
+      emitNavState: () => this.emitNavState(managed),
+      onRequestNewBrowserTab: this.onRequestNewBrowserTab,
+      onBlockedNavigation: this.onBlockedNavigation,
+      onRequestQuickSearch: this.onRequestQuickSearch,
     });
-    view.webContents.on("did-navigate", (_event, nextUrl) => {
-      managed.currentUrl = nextUrl;
-      this.emitNavState(managed);
-    });
-    view.webContents.on("did-navigate-in-page", (_event, nextUrl) => {
-      managed.currentUrl = nextUrl;
-      this.emitNavState(managed);
-    });
-    view.webContents.on("did-start-loading", () => this.emitNavState(managed));
-    view.webContents.on("did-stop-loading", () => this.emitNavState(managed));
-    view.webContents.on("page-title-updated", () => this.emitNavState(managed));
-    view.webContents.on("devtools-opened", () => this.emitNavState(managed));
-    view.webContents.on("devtools-closed", () => this.emitNavState(managed));
-    view.webContents.setWindowOpenHandler(({ url }) => {
-      const browserCheck = validateNavigationUrl(url, "browser");
-      if (browserCheck.allowed && managed.kind === "browser") {
-        this.onRequestNewBrowserTab(url);
-      } else {
-        this.onBlockedNavigation(managed.tabKey, url, "Popup window blocked in isolated preview/browser view.");
-      }
-      return { action: "deny" };
-    });
-    // Route Ctrl/Cmd+P and Ctrl/Cmd+K back to the desktop shell without adding any preload or IPC bridge.
-    view.webContents.on("before-input-event", (event, input) => {
-      const key = input.key.toLowerCase();
-      if (input.type === "keyDown" && (input.control || input.meta) && !input.alt && !input.shift && (key === "p" || key === "k")) {
-        event.preventDefault();
-        this.onRequestQuickSearch?.();
-      }
-    });
+
     this.hostWindow.contentView.addChildView(view);
     return view;
   }
@@ -334,18 +241,39 @@ export class IsolatedPreviewManager {
         hibernated: false,
         lastActiveAt: Date.now(),
         currentUrl: targetUrl,
+        loadFailureReported: false,
         bounds: params.bounds,
       };
       this.views.set(params.tabKey, managed);
     }
 
-    if (!managed.view || managed.view.webContents.isDestroyed()) {
-      const view = this.attachSandboxedView(managed);
-      await view.webContents.loadURL(managed.currentUrl || targetUrl);
+    managed.bounds = params.bounds;
+    const needsLoad = !managed.view || managed.view.webContents.isDestroyed();
+    const view = needsLoad ? this.attachSandboxedView(managed) : managed.view!;
+
+    // Size and display the WebContentsView BEFORE awaiting loadURL so progressive rendering is visible,
+    // ResizeObserver updates apply immediately, and switching away during load cannot be clobbered later.
+    this.showOnly(params.tabKey, params.bounds);
+
+    if (needsLoad) {
+      await loadIsolatedViewUrl({
+        managed,
+        view,
+        url: managed.currentUrl || targetUrl,
+        reportFailureBanner: true,
+        onBlockedNavigation: this.onBlockedNavigation,
+        emitNavState: () => this.emitNavState(managed),
+      });
+      if (
+        this.activeTabKey === params.tabKey &&
+        this.views.get(params.tabKey) === managed &&
+        managed.view === view &&
+        !view.webContents.isDestroyed()
+      ) {
+        this.showOnly(params.tabKey, managed.bounds);
+      }
     }
 
-    managed.bounds = params.bounds;
-    this.showOnly(params.tabKey, params.bounds);
     const navState = this.buildNavState(managed);
     this.emitNavState(managed);
     return {
@@ -446,11 +374,32 @@ export class IsolatedPreviewManager {
     const normalized = normalizeBrowserUrlInput(url);
     const check = validateNavigationUrl(normalized, "browser");
     if (!check.allowed) return { ok: false, error: check.reason ?? "Blocked URL." };
+
     managed.currentUrl = normalized;
-    const view = managed.view && !managed.view.webContents.isDestroyed() ? managed.view : this.attachSandboxedView(managed);
-    await view.webContents.loadURL(normalized);
+    const view =
+      managed.view && !managed.view.webContents.isDestroyed()
+        ? managed.view
+        : this.attachSandboxedView(managed);
+    if (this.activeTabKey === tabKey || this.activeTabKey === null) {
+      this.showOnly(tabKey, managed.bounds);
+    }
+
+    const loadRes = await loadIsolatedViewUrl({
+      managed,
+      view,
+      url: normalized,
+      reportFailureBanner: false,
+      onBlockedNavigation: this.onBlockedNavigation,
+      emitNavState: () => this.emitNavState(managed),
+    });
+    if (!loadRes.ok) {
+      return loadRes;
+    }
+
+    const finalUrl = view.webContents.isDestroyed() ? normalized : view.webContents.getURL() || normalized;
+    managed.currentUrl = finalUrl;
     this.emitNavState(managed);
-    return { ok: true, url: view.webContents.getURL() || normalized };
+    return { ok: true, url: finalUrl };
   }
 
   async controlBrowserView(tabKey: string, action: BrowserControlAction): Promise<BrowserActionResult> {

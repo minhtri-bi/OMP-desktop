@@ -67,6 +67,18 @@ export function validateNavigationUrl(
   };
 }
 
+const ALWAYS_BLOCKED_REQUEST_SCHEMES = new Set([
+  "file:",
+  "ms-msdt:",
+  "cmd:",
+  "shell:",
+  "powershell:",
+  "smb:",
+  "javascript:",
+  "vbscript:",
+  "omp-shell:",
+]);
+
 export function shouldAllowPreviewNetworkRequest(params: {
   requestUrl: string;
   viewKind: "html-preview" | "browser";
@@ -81,12 +93,19 @@ export function shouldAllowPreviewNetworkRequest(params: {
   }
 
   const protocol = parsed.protocol.toLowerCase();
-  if (protocol === "file:" || protocol === "ms-msdt:" || protocol === "cmd:" || protocol === "shell:" || protocol === "smb:") {
+  if (ALWAYS_BLOCKED_REQUEST_SCHEMES.has(protocol)) {
     return { allowed: false, reason: `Dangerous request scheme "${protocol}" is always blocked.` };
   }
 
   if (params.viewKind === "browser") {
-    if (protocol === "https:" || protocol === "http:" || protocol === "data:" || protocol === "blob:") {
+    if (
+      protocol === "https:" ||
+      protocol === "http:" ||
+      protocol === "ws:" ||
+      protocol === "wss:" ||
+      protocol === "data:" ||
+      protocol === "blob:"
+    ) {
       return { allowed: true };
     }
     return { allowed: false, reason: `Disallowed browser request scheme "${protocol}".` };
