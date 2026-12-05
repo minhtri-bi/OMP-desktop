@@ -148,6 +148,8 @@ export type OmpAdapterEvent =
   | { type: "open_url"; url: string; launchUrl?: string; instructions?: string }
   | { type: "notify"; message: string; level?: string }
   | { type: "available_commands_update"; commands: unknown[] }
+  | { type: "host_tool_call"; request: HostToolCallRequest }
+  | { type: "host_tool_cancel"; targetId: string }
   | {
       type: "transport_error";
       code:
@@ -383,6 +385,40 @@ export type QueueActionResult =
   | { ok: true; removed?: boolean; promoted?: boolean }
   | { ok: false; error: string };
 
+export interface HostToolDefinition {
+  name: string;
+  label: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+export interface HostToolCallRequest {
+  id: string;
+  toolCallId: string;
+  toolName: string;
+  arguments: Record<string, unknown>;
+}
+export interface HostToolResultFrame {
+  id: string;
+  result: { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
+  isError: boolean;
+}
+export interface OpenTabSummary {
+  tabKey: string;
+  kind: string;
+  title: string;
+  displayPath?: string;
+  active: boolean;
+}
+export interface HostOpenPreviewEvent {
+  chatId: string;
+  descriptor: ResolvedPreviewDescriptor;
+  owningBinding: ChatWorkspaceBinding;
+  preferSourceView?: boolean;
+}
+export type HostToolsToggleResult =
+  | { ok: true; enabled: boolean; registeredTools: string[] }
+  | { ok: false; error: string };
+
 export interface DesktopBridgeApi {
   getBootstrap(): Promise<BootstrapPayload>;
   openFolderDialog(): Promise<OpenFolderResult | null>;
@@ -435,6 +471,8 @@ export interface DesktopBridgeApi {
   removeQueuedMessage(chatId: string, message: string, queue: "steering" | "followUp"): Promise<QueueActionResult>;
   promoteQueuedMessage(chatId: string, message: string): Promise<QueueActionResult>;
   clearContext(chatId: string): Promise<ClearContextResult>;
+  setHostToolsEnabled(chatId: string, enabled: boolean): Promise<HostToolsToggleResult>;
+  syncOpenTabsSnapshot(chatId: string, tabs: OpenTabSummary[]): Promise<void>;
   abortTurn(chatId: string): Promise<void>;
   respondToDialog(chatId: string, response: OmpDialogResponse): Promise<{ ok: boolean; error?: string }>;
   syncUiState(update: {
@@ -451,4 +489,5 @@ export interface DesktopBridgeApi {
   onBrowserNavState(listener: (state: BrowserNavState) => void): () => void;
   onOpenBrowserTab(listener: (url: string) => void): () => void;
   onBlockedNavigation(listener: (event: BlockedNavigationEvent) => void): () => void;
+  onHostOpenPreview(listener: (event: HostOpenPreviewEvent) => void): () => void;
 }

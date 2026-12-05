@@ -1865,3 +1865,150 @@ test("Slice 5A: Visible Browser Pro (localhost preview detection, URL bar, Back/
     await new Promise<void>((resolve) => localServer.close(() => resolve()));
   }
 });
+
+test("Slice 5B (ACC-15): Opt-in native host tools (set_host_tools, desktop_open_preview containment, desktop_list_open_tabs)", async () => {
+  const stage5bDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-5b-"));
+  const stage5bUserData = path.join(stage5bDir, "user-data");
+  const stage5bFixture = path.join(stage5bDir, "fixtures");
+  const outsideDir = path.join(stage5bDir, "outside-secret");
+  fs.mkdirSync(stage5bUserData, { recursive: true });
+  fs.mkdirSync(outsideDir, { recursive: true });
+  copyDirRecursive(path.resolve(process.cwd(), "tests", "fixtures"), stage5bFixture);
+  fs.writeFileSync(path.join(outsideDir, "secret.txt"), "TOP_SECRET_5B", "utf8");
+
+  const wsA = path.join(stage5bFixture, "workspace-a");
+  fs.symlinkSync(
+    outsideDir,
+    path.join(wsA, "escape-dir"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+
+  const mock5bOmp = path.join(stage5bDir, "mock-omp-5b.cjs");
+  fs.writeFileSync(
+    mock5bOmp,
+    `
+const readline = require("node:readline");
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+
+let registeredTools = [];
+const results = {};
+
+send({
+  type: "ready",
+  version: "19.4.4",
+  protocolVersion: 1,
+  supportedProtocolVersions: [1, 2],
+  maxFrameBytes: 1048576,
+  maxReassembledFrameBytes: 67108864,
+  supportsBashExcludeFromContext: true,
+});
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "set_ask_dialog") {
+    send({ id: msg.id, type: "response", command: "set_ask_dialog", success: true, data: { enabled: true } });
+  } else if (msg.type === "negotiate_protocol") {
+    send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
+  } else if (msg.type === "set_host_tools") {
+    registeredTools = (msg.tools || []).map((t) => t.name);
+    send({ id: msg.id, type: "response", command: "set_host_tools", success: true, data: { toolNames: registeredTools } });
+  } else if (msg.type === "get_state") {
+    send({
+      id: msg.id,
+      type: "response",
+      command: "get_state",
+      success: true,
+      data: {
+        sessionId: "sess-5b",
+        isStreaming: false,
+        isCompacting: false,
+        isSettled: true,
+        messageCount: 0,
+        queuedMessageCount: 0,
+        hasPendingAsyncWork: false,
+      },
+    });
+  } else if (msg.type === "prompt" && msg.message === "test-open-preview") {
+    send({ id: msg.id, type: "response", command: "prompt", success: true });
+    send({ type: "host_tool_call", id: "ht-trav", toolCallId: "tc1", toolName: "desktop_open_preview", arguments: { target: "../outside-secret/secret.txt" } });
+    send({ type: "host_tool_call", id: "ht-unc", toolCallId: "tc2", toolName: "desktop_open_preview", arguments: { target: "\\\\\\\\evil-server\\\\share\\\\secret.txt" } });
+    send({ type: "host_tool_call", id: "ht-sym", toolCallId: "tc3", toolName: "desktop_open_preview", arguments: { target: "escape-dir/secret.txt" } });
+    send({ type: "host_tool_call", id: "ht-ok", toolCallId: "tc4", toolName: "desktop_open_preview", arguments: { target: "src/hello.ts", startLine: 2, endLine: 3 } });
+  } else if (msg.type === "prompt" && msg.message === "test-list-tabs") {
+    send({ id: msg.id, type: "response", command: "prompt", success: true });
+    send({ type: "host_tool_call", id: "ht-tabs", toolCallId: "tc5", toolName: "desktop_list_open_tabs", arguments: {} });
+  } else if (msg.type === "host_tool_result") {
+    results[msg.id] = msg;
+    if (results["ht-trav"] && results["ht-unc"] && results["ht-sym"] && results["ht-ok"] && !results._phase1Done) {
+      results._phase1Done = true;
+      const summary =
+        "ACC15_OPEN:tools=" + registeredTools.join("+") +
+        ";trav=" + String(results["ht-trav"].isError) +
+        ";unc=" + String(results["ht-unc"].isError) +
+        ";sym=" + String(results["ht-sym"].isError) +
+        ";ok=" + String(results["ht-ok"].isError);
+      send({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: summary }] } });
+      send({ type: "prompt_result", agentInvoked: true, status: "completed", sessionSettled: true });
+    } else if (msg.id === "ht-tabs") {
+      const text = msg.result && msg.result.content && msg.result.content[0] ? msg.result.content[0].text : "";
+      send({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "ACC15_TABS:" + text }] } });
+      send({ type: "prompt_result", agentInvoked: true, status: "completed", sessionSettled: true });
+    }
+  }
+});
+rl.on("close", () => process.exit(0));
+`,
+    "utf8",
+  );
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const app5b = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: stage5bFixture,
+      OMP_DESKTOP_USER_DATA: stage5bUserData,
+      OMP_DESKTOP_OMP_PATH: process.execPath,
+      OMP_DESKTOP_OMP_ARGS_PREFIX: JSON.stringify([mock5bOmp]),
+    },
+  });
+
+  try {
+    const win = await app5b.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+
+    // 1. Host Tools default to Off -> click to opt in
+    const toggleBtn = win.getByTestId("session-host-tools-btn");
+    await expect(toggleBtn).toHaveText("Host Tools: Off");
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
+    await toggleBtn.click();
+    await expect(toggleBtn).toHaveText("Host Tools: On");
+    await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
+
+    // 2. Prompt 1: traversal, UNC, and escaping junction are rejected; src/hello.ts L2-L3 opens & focuses CodeMirror
+    await win.getByTestId("composer-input").fill("test-open-preview");
+    await win.getByTestId("composer-send-btn").click();
+
+    await expect(win.getByTestId("chat-transcript")).toContainText(
+      "ACC15_OPEN:tools=desktop_open_preview+desktop_list_open_tabs;trav=true;unc=true;sym=true;ok=false",
+    );
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+    await expect(win.getByTestId("source-viewer")).toContainText("WORKSPACE_A_HELLO_TS");
+    await expect(win.locator('.source-line[data-line="2"]')).toHaveClass(/highlighted/);
+    await expect(win.locator('.source-line[data-line="3"]')).toHaveClass(/highlighted/);
+
+    // 3. Prompt 2: desktop_list_open_tabs returns the active chat's open src/hello.ts tab
+    await win.getByTestId("composer-input").fill("test-list-tabs");
+    await win.getByTestId("composer-send-btn").click();
+    await expect(win.getByTestId("chat-transcript")).toContainText("ACC15_TABS:");
+    await expect(win.getByTestId("chat-transcript")).toContainText("src/hello.ts");
+  } finally {
+    await app5b.close();
+    fs.rmSync(stage5bDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});

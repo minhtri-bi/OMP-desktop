@@ -7,8 +7,10 @@ import type {
   ChatWorkspaceBinding,
   CreateWorktreeRequest,
   DesktopBridgeApi,
+  HostOpenPreviewEvent,
   MessageFileLinkRequest,
   OmpAdapterEvent,
+  OpenTabSummary,
   PreviewBounds,
   TerminalExitEvent,
   TerminalOutputEvent,
@@ -74,6 +76,10 @@ const bridge: DesktopBridgeApi = {
   promoteQueuedMessage: (chatId: string, message: string) =>
     ipcRenderer.invoke("omp-desktop:promote-queued-message", chatId, message),
   clearContext: (chatId: string) => ipcRenderer.invoke("omp-desktop:clear-context", chatId),
+  setHostToolsEnabled: (chatId: string, enabled: boolean) =>
+    ipcRenderer.invoke("omp-desktop:set-host-tools-enabled", chatId, enabled),
+  syncOpenTabsSnapshot: (chatId: string, tabs: OpenTabSummary[]) =>
+    ipcRenderer.invoke("omp-desktop:sync-open-tabs", chatId, tabs),
   abortTurn: (chatId: string) => ipcRenderer.invoke("omp-desktop:abort-turn", chatId),
   respondToDialog: (chatId, response) =>
     ipcRenderer.invoke("omp-desktop:respond-dialog", chatId, response),
@@ -160,6 +166,15 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.on("omp-desktop:blocked-navigation", wrapped);
     return () => {
       ipcRenderer.removeListener("omp-desktop:blocked-navigation", wrapped);
+    };
+  },
+  onHostOpenPreview: (listener: (event: HostOpenPreviewEvent) => void) => {
+    const wrapped = (_ev: Electron.IpcRendererEvent, payload: HostOpenPreviewEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on("omp-desktop:host-open-preview", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:host-open-preview", wrapped);
     };
   },
 };

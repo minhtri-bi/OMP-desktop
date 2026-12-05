@@ -1,4 +1,5 @@
 import type {
+  HostToolResultFrame,
   OmpAdapterEvent,
   OmpDialogRequest,
   OmpDialogResponse,
@@ -290,6 +291,29 @@ export function parseInboundEventFrame(
     return parseExtensionUiRequestFrame(frame, supportsFormDialog);
   }
 
+  if (type === "host_tool_call" && typeof frame.id === "string" && typeof frame.toolName === "string") {
+    const rawArgs =
+      frame.arguments && typeof frame.arguments === "object" && !Array.isArray(frame.arguments)
+        ? (frame.arguments as Record<string, unknown>)
+        : {};
+    return {
+      kind: "event",
+      event: {
+        type: "host_tool_call",
+        request: {
+          id: frame.id,
+          toolCallId: typeof frame.toolCallId === "string" ? frame.toolCallId : frame.id,
+          toolName: frame.toolName,
+          arguments: rawArgs,
+        },
+      },
+    };
+  }
+
+  if (type === "host_tool_cancel" && typeof frame.targetId === "string") {
+    return { kind: "event", event: { type: "host_tool_cancel", targetId: frame.targetId } };
+  }
+
   return { kind: "ignore" };
 }
 
@@ -329,5 +353,14 @@ export function serializeDialogResponseFrame(
     id: response.id,
     cancelled: true,
     ...(response.timedOut ? { timedOut: true } : {}),
+  };
+}
+
+export function serializeHostToolResultFrame(frame: HostToolResultFrame): Record<string, unknown> {
+  return {
+    type: "host_tool_result",
+    id: frame.id,
+    result: frame.result,
+    isError: frame.isError,
   };
 }

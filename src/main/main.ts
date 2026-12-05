@@ -3,12 +3,14 @@ import path from "node:path";
 import { app, BrowserWindow } from "electron";
 import type {
   ChatMessage,
+  HostOpenPreviewEvent,
   OmpAdapterEvent,
   TerminalExitEvent,
   TerminalOutputEvent,
   WorkspaceFsChangeEvent,
 } from "../shared/contracts";
 import { MainAppStore } from "./app-store";
+import { HostToolsController } from "./host-tools-bridge";
 import { registerGitIpcHandlers } from "./ipc/git-ipc";
 import { registerOmpIpcHandlers } from "./ipc/omp-ipc";
 import { registerPreviewIpcHandlers } from "./ipc/preview-ipc";
@@ -67,18 +69,26 @@ function sendTerminalExit(event: TerminalExitEvent): void {
   }
 }
 
+function sendHostOpenPreview(event: HostOpenPreviewEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("omp-desktop:host-open-preview", event);
+  }
+}
+
 const workspaceWatcher = new WorkspaceWatcherManager(sendWorkspaceFsChanged);
 const terminalManager = new TerminalSessionManager({
   store,
   onOutput: sendTerminalOutput,
   onExit: sendTerminalExit,
 });
+const hostTools = new HostToolsController(sendHostOpenPreview);
 
 const sessionRegistry = new OmpSessionRegistry({
   store,
   getUserDataPath: () => app.getPath("userData"),
   sendOmpEvent,
   broadcastChatMessage,
+  hostTools,
 });
 
 function registerIpcHandlers(): void {
@@ -95,6 +105,7 @@ function registerIpcHandlers(): void {
   });
   registerOmpIpcHandlers({
     sessionRegistry,
+    hostTools,
   });
   registerGitIpcHandlers({
     store,

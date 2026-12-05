@@ -352,6 +352,20 @@ async function boot(): Promise<void> {
   api.onBlockedNavigation((ev) => {
     ctx.showError("BLOCKED_NAVIGATION", `${ev.reason} (${ev.url})`);
   });
+  api.onHostOpenPreview((ev) => {
+    if (ev.chatId !== state.activeChatId) {
+      return;
+    }
+    void ctx.openFileReference({
+      chatId: ev.chatId,
+      messageId: "host-tool",
+      isRestoredMessage: false,
+      owningBinding: ev.owningBinding,
+      rawTarget: ev.descriptor.canonicalPath,
+      anchor: ev.descriptor.anchor,
+      preferSourceView: ev.preferSourceView,
+    });
+  });
 
   const bootstrap = await api.getBootstrap();
   state.workspaces = bootstrap.workspaces;
