@@ -202,12 +202,32 @@ export interface SourceFileContent {
   content: string;
   lineCount: number;
   truncated: boolean;
+  mtimeMs?: number;
 }
 
 export interface FolderEntry {
   name: string;
   relativePath: string;
   isDirectory: boolean;
+}
+
+export interface WorkspaceSearchEntry {
+  name: string;
+  relativePath: string;
+  isDirectory: boolean;
+}
+
+export interface WorkspaceSearchResult {
+  workspaceId: string;
+  workspaceDisplayName: string;
+  entries: WorkspaceSearchEntry[];
+  truncated: boolean;
+}
+
+export interface WorkspaceFsChangeEvent {
+  workspaceId: string;
+  /** Normalized workspace-relative POSIX paths; empty array signals a broad rescan. */
+  changedRelativePaths: string[];
 }
 
 export interface WorkspaceDescriptor {
@@ -274,6 +294,7 @@ export interface DesktopBridgeApi {
   openFolderDialog(): Promise<OpenFolderResult | null>;
   createProjectChat(workspaceId: string): Promise<ChatThread | null>;
   listDirectory(workspaceRoot: string, relativeDir: string): Promise<FolderEntry[]>;
+  searchWorkspaceFiles(workspaceId: string, query: string, limit?: number): Promise<WorkspaceSearchResult | null>;
   resolveAndOpenLink(request: MessageFileLinkRequest): Promise<PathResolutionResult>;
   readSourceFile(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<SourceFileContent>;
   readPdfBytes(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<Uint8Array>;
@@ -302,4 +323,5 @@ export interface DesktopBridgeApi {
   }): Promise<void>;
   onChatMessage(listener: (payload: { chatId: string; message: ChatMessage }) => void): () => void;
   onOmpEvent(listener: (event: { chatId: string; event: OmpAdapterEvent }) => void): () => void;
+  onWorkspaceFsChanged(listener: (event: WorkspaceFsChangeEvent) => void): () => void;
 }

@@ -10,6 +10,7 @@ import type {
   PathResolutionResult,
   SourceFileContent,
   WorkspaceDescriptor,
+  WorkspaceSearchResult,
 } from "../../shared/contracts";
 import type { MainAppStore } from "../app-store";
 import {
@@ -20,6 +21,7 @@ import {
   resolveMessageFileLink,
 } from "../path-resolver";
 import type { IsolatedPreviewManager } from "../preview-manager";
+import { searchWorkspaceFiles } from "../workspace-search";
 
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 const MAX_PDF_BYTES = 50 * 1024 * 1024;
@@ -50,12 +52,65 @@ function authorizeFileAccess(canonicalPath: string, owningBinding: ChatWorkspace
   return authorizeCanonicalReadPath(canonicalPath, owningBinding);
 }
 
+function findAuthorizedWorkspace(
+  store: MainAppStore,
+  workspaceId: string,
+): WorkspaceDescriptor | null {
+  const registered = store.workspaces.get(workspaceId);
+  if (registered) {
+    return registered;
+  }
+  for (const chat of store.chats.values()) {
+    if (chat.owningBinding.kind === "project" && chat.owningBinding.workspaceId === workspaceId) {
+      return {
+        workspaceId: chat.owningBinding.workspaceId,
+        workspaceRoot: chat.owningBinding.workspaceRoot,
+        displayName: chat.owningBinding.workspaceDisplayName,
+      };
+    }
+  }
+  return null;
+}
+
+function resolveAuthorizedWorkspaceRoot(store: MainAppStore, workspaceRoot: string): string | null {
+  if (!workspaceRoot || workspaceRoot.startsWith("\\\\") || workspaceRoot.startsWith("//")) {
+    return null;
+  }
+  let realRoot: string;
+  try {
+    const ls = fs.lstatSync(workspaceRoot);
+    if (ls.isSymbolicLink() || !ls.isDirectory()) {
+      return null;
+    }
+    realRoot = canonicalizeExistingPath(workspaceRoot);
+  } catch {
+    return null;
+  }
+
+  const normReal = normalizeForComparison(realRoot);
+  for (const ws of store.workspaces.values()) {
+    if (normalizeForComparison(ws.workspaceRoot) === normReal) {
+      return realRoot;
+    }
+  }
+  for (const chat of store.chats.values()) {
+    if (
+      chat.owningBinding.kind === "project" &&
+      normalizeForComparison(chat.owningBinding.workspaceRoot) === normReal
+    ) {
+      return realRoot;
+    }
+  }
+  return null;
+}
+
 export function registerWorkspaceIpcHandlers(deps: {
   store: MainAppStore;
   getMainWindow: () => BrowserWindow | null;
   getPreviewManager: () => IsolatedPreviewManager | null;
+  onWorkspaceAdded?: (ws: WorkspaceDescriptor) => void;
 }): void {
-  const { store, getMainWindow, getPreviewManager } = deps;
+  const { store, getMainWindow, getPreviewManager, onWorkspaceAdded } = deps;
 
   ipcMain.handle("omp-desktop:get-bootstrap", (): BootstrapPayload => store.getBootstrapPayload());
 
@@ -72,6 +127,7 @@ export function registerWorkspaceIpcHandlers(deps: {
         return null;
       }
       const ws = store.addWorkspace(result.filePaths[0]!);
+      onWorkspaceAdded?.(ws);
       const chat = store.getOrCreateProjectChat(ws, false);
       store.activeWorkspaceId = ws.workspaceId;
       store.activeChatId = chat.chatId;
@@ -95,7 +151,10 @@ export function registerWorkspaceIpcHandlers(deps: {
   ipcMain.handle(
     "omp-desktop:list-directory",
     (_event, workspaceRoot: string, relativeDir: string): FolderEntry[] => {
-      const realRoot = canonicalizeExistingPath(workspaceRoot);
+      const realRoot = resolveAuthorizedWorkspaceRoot(store, workspaceRoot);
+      if (!realRoot) {
+        return [];
+      }
       const resolved = relativeDir
         ? resolveMessageFileLink({
             chatId: "explorer",
@@ -125,6 +184,31 @@ export function registerWorkspaceIpcHandlers(deps: {
           isDirectory: e.isDirectory(),
         }))
         .sort((a, b) => Number(b.isDirectory) - Number(a.isDirectory) || a.name.localeCompare(b.name));
+    },
+  );
+
+  ipcMain.handle(
+    "omp-desktop:search-workspace-files",
+    (
+      _event,
+      workspaceId: string,
+      query: string,
+      limit?: number,
+    ): WorkspaceSearchResult | null => {
+      if (typeof workspaceId !== "string" || typeof query !== "string") {
+        return null;
+      }
+      const ws = findAuthorizedWorkspace(store, workspaceId);
+      if (!ws) {
+        return null;
+      }
+      return searchWorkspaceFiles({
+        workspaceId: ws.workspaceId,
+        workspaceRoot: ws.workspaceRoot,
+        workspaceDisplayName: ws.displayName,
+        query,
+        limit,
+      });
     },
   );
 
@@ -182,6 +266,7 @@ export function registerWorkspaceIpcHandlers(deps: {
           content,
           lineCount: content.split(/\r?\n/).length,
           truncated,
+          mtimeMs: stat.mtimeMs,
         };
       } finally {
         fs.closeSync(fd);
