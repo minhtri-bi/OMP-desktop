@@ -79,6 +79,15 @@ export interface WorkspaceFsChangeEvent {
 
 ## 4. Slice 3C — Read-Only Git Changed-Files Rail & Inline Diff (Frozen for 3C)
 
-- **Workspace scoping (`ACC-10`)**: Git status and diff queries (`getWorkspaceGitStatus(workspaceId)`, `getWorkspaceGitDiff(workspaceId, relativePath)`) execute exclusively against the owning workspace's canonical root using `child_process.execFile("git", [...], { cwd: canonicalRoot, windowsHide: true })` with `--` argument separators and zero shell interpolation.
-- **Standalone isolation**: Standalone chats expose zero Git repository state.
-- **Bounded output**: Cap diff payload bytes cleanly and render inline hunks declaratively with zero `.innerHTML`.
+- **IPC Channels (`DesktopBridgeApi` ↔ `src/preload/preload.ts` ↔ `src/main/ipc/git-ipc.ts`)**:
+  - `getWorkspaceGitStatus(workspaceId: string): Promise<WorkspaceGitStatus | null>` — Channel: `omp-desktop:get-workspace-git-status`
+  - `getWorkspaceGitDiff(workspaceId: string, relativePath: string): Promise<WorkspaceGitDiff | null>` — Channel: `omp-desktop:get-workspace-git-diff`
+- **Workspace & repo-root containment (`ACC-10`)**:
+  - Main resolves `workspaceId` strictly against `MainAppStore` (never accepting arbitrary renderer paths), verifies the workspace root is a non-symlink canonical directory, and runs Git solely via `child_process.execFile("git", [...], { cwd: canonicalRoot, windowsHide: true })` with `--` pathspec separators, `-c core.quotepath=false -c core.fsmonitor=false`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, and `GIT_CEILING_DIRECTORIES=path.dirname(canonicalRoot)`.
+  - Main verifies `git rev-parse --show-toplevel` matches `canonicalRoot` exactly so non-Git folders nested inside a parent repository return `isGitRepo: false` with zero parent-repo leakage.
+  - Status uses NUL-delimited `git status --porcelain=v1 -z --untracked-files=all` (bounded to `500` entries). Diff validates `relativePath` syntax + `safeWalkWithinCanonicalRoot` containment before inspecting tracked (`HEAD` / unborn `--cached`) or untracked files.
+- **Owning-chat scoping & standalone isolation (`ACC-10`)**:
+  - The Git Changed-Files Review Rail ALWAYS tracks the active chat's `owningBinding.workspaceId` (not the left sidebar's Explorer workspace switch). Standalone chats (`kind: "standalone"`) expose zero Git repository state and never invoke Git IPC.
+- **Bounded output & composer-only comments (`ACC-08`, `ARCH-02`)**:
+  - Diff payloads are capped at `512 KiB` (`truncated: true`), parsed into structured hunks, and rendered declaratively with `document.createElement` + `.textContent` (zero `.innerHTML`).
+  - Clicking a hunk or file review-comment action inserts a targeted reference into the chat composer draft and focuses it without auto-sending a prompt to OMP.
