@@ -85,6 +85,46 @@
   font-weight: 600;
 }
 
+.chat-item-label-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.chat-item-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-status-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.status-pill-idle {
+  background: var(--bg-subtle);
+  color: var(--ink-muted);
+}
+
+.status-pill-streaming {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border: 1px solid rgba(29, 111, 90, 0.25);
+}
+
+.status-pill-approval {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid rgba(180, 83, 9, 0.3);
+}
+
 .file-tree {
   flex: 1;
   min-height: 0;

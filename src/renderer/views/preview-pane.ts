@@ -72,8 +72,30 @@ function hasVisibleShellOverlay(ctx: ShellContext): boolean {
   return (
     !ctx.els.breadcrumbSiblingsEl.classList.contains("hidden") ||
     !ctx.els.quickSearchModalEl.classList.contains("hidden") ||
-    !ctx.els.scopedFolderModalEl.classList.contains("hidden")
+    !ctx.els.scopedFolderModalEl.classList.contains("hidden") ||
+    !ctx.els.worktreeModalEl.classList.contains("hidden")
   );
+}
+
+export async function switchActiveChat(ctx: ShellContext, nextChatId: string): Promise<void> {
+  const { state } = ctx;
+  if (state.activeChatId) {
+    state.openTabsByChatId.set(state.activeChatId, state.openTabs);
+    state.activeTabKeyByChatId.set(state.activeChatId, state.activeTabKey);
+  }
+  state.activeChatId = nextChatId;
+  let nextTabs = state.openTabsByChatId.get(nextChatId);
+  if (!nextTabs) {
+    nextTabs = [];
+    state.openTabsByChatId.set(nextChatId, nextTabs);
+  }
+  state.openTabs = nextTabs;
+  state.activeTabKey = state.activeTabKeyByChatId.get(nextChatId) ?? null;
+  ctx.clearError();
+  ctx.hideSiblingPopover();
+  ctx.renderChatList();
+  ctx.renderActiveChat();
+  await ctx.activateTab(state.activeTabKey);
 }
 
 export async function syncActiveIsolatedViewBounds(ctx: ShellContext): Promise<void> {
@@ -141,8 +163,11 @@ export async function openFileReference(
     return;
   }
 
-  // Case-insensitive tab deduplication: second click focuses existing tab!
-  const existing = state.openTabs.find((t) => t.tabKey === descriptor.tabKey);
+  // Case-insensitive tab deduplication within the active chat: second click focuses existing tab!
+  const scopedTabKey = `${state.activeChatId}::${descriptor.tabKey}`;
+  const existing = state.openTabs.find(
+    (t) => t.tabKey === scopedTabKey || t.descriptor?.tabKey === descriptor.tabKey,
+  );
   if (existing) {
     if (params.anchor && existing.descriptor) {
       existing.descriptor.anchor = params.anchor;
@@ -156,7 +181,7 @@ export async function openFileReference(
 
   const title = descriptor.displayPath.split("/").pop() ?? descriptor.displayPath;
   const newTab: OpenTab = {
-    tabKey: descriptor.tabKey,
+    tabKey: scopedTabKey,
     kind: descriptor.viewerKind,
     title: params.preferSourceView ? `${title} (source)` : title,
     descriptor,

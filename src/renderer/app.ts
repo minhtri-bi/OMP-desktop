@@ -30,6 +30,7 @@ import {
   reloadSourceTab,
   revertSourceTab,
   saveSourceTab,
+  switchActiveChat,
   syncActiveIsolatedViewBounds,
 } from "./views/preview-pane";
 import { renderConflictBanner, renderToolbar } from "./views/preview-toolbar";
@@ -54,6 +55,7 @@ import {
   openTerminalTab,
   restartTerminalTab,
 } from "./views/terminal-pane";
+import { closeWorktreeModal, openWorktreeModal } from "./views/worktree-modal";
 
 const api = window.ompDesktop;
 const state = createShellState();
@@ -84,6 +86,9 @@ const ctx: ShellContext = {
   renderSessionControls: () => renderSessionControls(ctx),
   renderQueuedMessages: () => renderQueuedMessages(ctx),
   renderActiveChat: () => renderActiveChat(ctx),
+  switchActiveChat: (nextChatId) => switchActiveChat(ctx, nextChatId),
+  openWorktreeModal: () => openWorktreeModal(ctx),
+  closeWorktreeModal: (options) => closeWorktreeModal(ctx, options),
   openFileReference: (params) => openFileReference(ctx, params),
   openBrowserTab: (initialUrl) => openBrowserTab(ctx, initialUrl),
   openTerminalTab: () => openTerminalTab(ctx),
@@ -133,6 +138,10 @@ els.gitRefreshBtn.addEventListener("click", () => {
   void ctx.renderGitRail();
 });
 
+els.newWorktreeBtn.addEventListener("click", () => {
+  void ctx.openWorktreeModal();
+});
+
 window.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "p") {
     ev.preventDefault();
@@ -170,11 +179,8 @@ els.openFolderBtn.addEventListener("click", async () => {
     state.chats.push(chat);
   }
   state.activeWorkspaceId = ws.workspaceId;
-  state.activeChatId = chat.chatId;
-  ctx.clearError();
   ctx.renderWorkspaces();
-  ctx.renderChatList();
-  ctx.renderActiveChat();
+  await ctx.switchActiveChat(chat.chatId);
   await ctx.renderFileTree();
   await ctx.renderGitRail();
 });
@@ -191,10 +197,7 @@ els.newProjectChatBtn.addEventListener("click", async () => {
   const created = await api.createProjectChat(state.activeWorkspaceId);
   if (!created) return;
   state.chats.push(created);
-  state.activeChatId = created.chatId;
-  ctx.clearError();
-  ctx.renderChatList();
-  ctx.renderActiveChat();
+  await ctx.switchActiveChat(created.chatId);
 });
 
 els.newTerminalTabBtn.addEventListener("click", async () => {
@@ -279,6 +282,7 @@ els.composerForm.addEventListener("submit", async (ev) => {
   state.turnActiveChats.add(chat.chatId);
   state.streamingTextByChatId.set(chat.chatId, "");
   ctx.clearError();
+  ctx.renderChatList();
   ctx.syncStreamingCardInTranscript();
   ctx.syncComposerStreamingControls();
 
@@ -287,6 +291,7 @@ els.composerForm.addEventListener("submit", async (ev) => {
   if (!res.ok) {
     state.turnActiveChats.delete(submittedChatId);
     state.streamingTextByChatId.delete(submittedChatId);
+    ctx.renderChatList();
     if (state.activeChatId === submittedChatId) {
       ctx.syncStreamingCardInTranscript();
       ctx.syncComposerStreamingControls();
@@ -302,6 +307,7 @@ els.composerForm.addEventListener("submit", async (ev) => {
     // Local commands (e.g. /session info) complete on the prompt ack without a later prompt_result.
     state.turnActiveChats.delete(submittedChatId);
     state.streamingTextByChatId.delete(submittedChatId);
+    ctx.renderChatList();
     if (state.activeChatId === submittedChatId) {
       ctx.syncStreamingCardInTranscript();
       ctx.syncComposerStreamingControls();
@@ -342,6 +348,7 @@ async function boot(): Promise<void> {
   state.activeWorkspaceId = bootstrap.activeWorkspaceId;
   state.chats = bootstrap.chats;
   state.activeChatId = bootstrap.activeChatId;
+  state.openTabsByChatId.set(state.activeChatId, state.openTabs);
 
   if (bootstrap.diagnostics.ompStatus === "no-configured-model") {
     state.unconfiguredModelChatIds.add(state.activeChatId);

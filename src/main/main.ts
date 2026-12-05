@@ -98,6 +98,9 @@ function registerIpcHandlers(): void {
   });
   registerGitIpcHandlers({
     store,
+    onWorkspaceAdded: (ws) => {
+      workspaceWatcher.watchWorkspace(ws.workspaceId, ws.workspaceRoot);
+    },
   });
   registerTerminalIpcHandlers({
     terminalManager,

@@ -1595,3 +1595,177 @@ rl.on("close", () => process.exit(0));
     fs.rmSync(stage4bDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   }
 });
+
+test("Slice 4C (ACC-12): Concurrent project chats keep streams, approval cards, status badges, and preview tabs isolated + one-click .worktrees/ session creation", async () => {
+  const stage4cDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-4c-"));
+  const stage4cFixtures = path.join(stage4cDir, "fixtures");
+  const stage4cUserData = path.join(stage4cDir, "user-data");
+  copyDirRecursive(path.resolve(process.cwd(), "tests", "fixtures"), stage4cFixtures);
+  fs.mkdirSync(stage4cUserData, { recursive: true });
+
+  const wsA = path.join(stage4cFixtures, "workspace-a");
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "E2E User",
+    GIT_AUTHOR_EMAIL: "e2e@example.com",
+    GIT_COMMITTER_NAME: "E2E User",
+    GIT_COMMITTER_EMAIL: "e2e@example.com",
+  };
+  execFileSync("git", ["init"], { cwd: wsA, windowsHide: true, stdio: "pipe", env: gitEnv });
+  execFileSync("git", ["add", "src/hello.ts"], { cwd: wsA, windowsHide: true, stdio: "pipe", env: gitEnv });
+  execFileSync("git", ["commit", "-m", "init workspace-a"], { cwd: wsA, windowsHide: true, stdio: "pipe", env: gitEnv });
+
+  const mock4cOmp = path.join(stage4cDir, "mock-omp-4c.cjs");
+  fs.writeFileSync(
+    mock4cOmp,
+    `
+const path = require("node:path");
+const readline = require("node:readline");
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+const wsName = path.basename(process.cwd());
+
+send({
+  type: "ready",
+  version: "19.4.4",
+  protocolVersion: 1,
+  supportedProtocolVersions: [1, 2],
+  maxFrameBytes: 1048576,
+  maxReassembledFrameBytes: 67108864,
+  supportsBashExcludeFromContext: true,
+});
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "set_ask_dialog") {
+    send({ id: msg.id, type: "response", command: "set_ask_dialog", success: true, data: { enabled: true } });
+  } else if (msg.type === "negotiate_protocol") {
+    send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
+  } else if (msg.type === "prompt" && msg.message === "run-isolated") {
+    send({ id: msg.id, type: "response", command: "prompt", success: true });
+    send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Streaming in " + wsName + "..." } });
+    send({
+      type: "extension_ui_request",
+      id: "confirm-" + wsName,
+      method: "confirm",
+      title: "Approve in " + wsName,
+      message: "Run isolated tool in " + wsName,
+    });
+  } else if (msg.type === "extension_ui_response" && msg.id === "confirm-" + wsName) {
+    send({
+      type: "message_end",
+      message: { role: "assistant", content: [{ type: "text", text: "Completed in " + wsName }] },
+    });
+    send({ type: "prompt_result", agentInvoked: true, status: "completed", sessionSettled: true });
+  }
+});
+rl.on("close", () => process.exit(0));
+`,
+    "utf8",
+  );
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const app4c = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: stage4cFixtures,
+      OMP_DESKTOP_USER_DATA: stage4cUserData,
+      OMP_DESKTOP_OMP_PATH: process.execPath,
+      OMP_DESKTOP_OMP_ARGS_PREFIX: JSON.stringify([mock4cOmp]),
+    },
+  });
+
+  try {
+    const win = await app4c.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+
+    const chatAId = "chat-restored-workspace-a-001";
+    await expect(win.getByTestId(`chat-status-${chatAId}`)).toHaveAttribute("data-chat-status", "idle");
+
+    // 1. Open src/hello.ts in Chat A
+    await win.getByTestId("chat-link-link-source").click();
+    await expect(win.getByTestId("source-viewer")).toContainText("WORKSPACE_A_HELLO_TS");
+    await expect(win.getByTestId("preview-tab-item")).toHaveCount(1);
+
+    // 2. Create a Workspace B chat and confirm Chat A's tab does NOT leak into Chat B
+    await win.getByTestId("workspace-item-ws-fixture-b").click();
+    await win.getByTestId("new-project-chat-btn").click();
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-b");
+    await expect(win.getByTestId("preview-tab-item")).toHaveCount(0);
+    await expect(win.getByTestId("preview-empty")).toBeVisible();
+
+    const chatBTestId = await win
+      .locator('[data-testid^="chat-item-chat-ws-fixture-b-"]')
+      .first()
+      .getAttribute("data-testid");
+    expect(chatBTestId).toBeTruthy();
+    const chatBId = chatBTestId!.replace(/^chat-item-/, "");
+
+    // Open notes.md inside Chat B
+    await win.getByTestId("tree-entry-notes.md").click();
+    await expect(win.getByTestId("source-viewer")).toContainText("WORKSPACE_B_MARKER");
+    await expect(win.getByTestId("preview-tab-item")).toHaveCount(1);
+
+    // 3. Switch back to Chat A -> Chat A's hello.ts tab is restored; start turn in Chat A
+    await win.getByTestId(`chat-item-${chatAId}`).click();
+    await expect(win.getByTestId("source-viewer")).toContainText("WORKSPACE_A_HELLO_TS");
+    await expect(win.getByTestId("preview-tab-item")).toHaveCount(1);
+
+    await win.getByTestId("composer-input").fill("run-isolated");
+    await win.getByTestId("composer-send-btn").click();
+    await expect(win.getByTestId("streaming-message-text")).toHaveText("Streaming in workspace-a...");
+    await expect(win.getByTestId("dialog-card-confirm-workspace-a")).toBeVisible();
+    await expect(win.getByTestId(`chat-status-${chatAId}`)).toHaveAttribute("data-chat-status", "approval");
+
+    // 4. Switch to Chat B while Chat A is still waiting -> Chat B keeps its own notes.md tab, zero A leakage!
+    await win.getByTestId(`chat-item-${chatBId}`).click();
+    await expect(win.getByTestId("source-viewer")).toContainText("WORKSPACE_B_MARKER");
+    await expect(win.getByTestId("dialog-card-confirm-workspace-a")).toBeHidden();
+    await expect(win.getByTestId("composer-send-btn")).toBeEnabled();
+
+    await win.getByTestId("composer-input").fill("run-isolated");
+    await win.getByTestId("composer-send-btn").click();
+    await expect(win.getByTestId("streaming-message-text")).toHaveText("Streaming in workspace-b...");
+    await expect(win.getByTestId("dialog-card-confirm-workspace-b")).toBeVisible();
+
+    // Both parallel chats report Approval simultaneously in the sidebar
+    await expect(win.getByTestId(`chat-status-${chatAId}`)).toHaveAttribute("data-chat-status", "approval");
+    await expect(win.getByTestId(`chat-status-${chatBId}`)).toHaveAttribute("data-chat-status", "approval");
+
+    // Approve Chat B -> Chat B completes to Idle while Chat A stays in Approval
+    await win.getByTestId("dialog-card-confirm-workspace-b").getByTestId("dialog-approve-btn").click();
+    await expect(win.getByTestId("chat-transcript")).toContainText("Completed in workspace-b");
+    await expect(win.getByTestId("chat-transcript")).not.toContainText("Completed in workspace-a");
+    await expect(win.getByTestId(`chat-status-${chatBId}`)).toHaveAttribute("data-chat-status", "idle");
+    await expect(win.getByTestId(`chat-status-${chatAId}`)).toHaveAttribute("data-chat-status", "approval");
+
+    // Switch back to Chat A -> hello.ts tab & confirm-workspace-a are still intact -> approve
+    await win.getByTestId(`chat-item-${chatAId}`).click();
+    await expect(win.getByTestId("source-viewer")).toContainText("WORKSPACE_A_HELLO_TS");
+    await expect(win.getByTestId("dialog-card-confirm-workspace-a")).toBeVisible();
+    await win.getByTestId("dialog-card-confirm-workspace-a").getByTestId("dialog-approve-btn").click();
+    await expect(win.getByTestId("chat-transcript")).toContainText("Completed in workspace-a");
+    await expect(win.getByTestId("chat-transcript")).not.toContainText("Completed in workspace-b");
+    await expect(win.getByTestId(`chat-status-${chatAId}`)).toHaveAttribute("data-chat-status", "idle");
+
+    // 5. One-click isolated .worktrees/ project session creation via + Worktree modal
+    await win.getByTestId("workspace-item-ws-fixture-a").click();
+    await win.getByTestId("new-worktree-btn").click();
+    await expect(win.getByTestId("worktree-modal")).toBeVisible();
+    await win.getByTestId("worktree-name-input").fill("mission-ctrl");
+    await win.getByTestId("worktree-create-submit-btn").click();
+
+    await expect(win.getByTestId("worktree-modal")).toBeHidden();
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-a [mission-ctrl]");
+    await expect(win.getByTestId("explorer-heading")).toHaveText("Explorer · workspace-a [mission-ctrl]");
+    expect(fs.existsSync(path.join(wsA, ".worktrees", "mission-ctrl", "src", "hello.ts"))).toBe(true);
+  } finally {
+    await app4c.close();
+    fs.rmSync(stage4cDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});

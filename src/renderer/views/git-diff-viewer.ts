@@ -18,7 +18,7 @@ export async function openGitDiffTab(
   ctx.clearError();
   ctx.hideSiblingPopover();
 
-  const tabKey = `git-diff:${owningBinding.workspaceId}:${relativePath.toLowerCase()}`;
+  const tabKey = `${state.activeChatId}::git-diff:${owningBinding.workspaceId}:${relativePath.toLowerCase()}`;
   const diff = await api.getWorkspaceGitDiff(owningBinding.workspaceId, relativePath);
   if (!diff) {
     ctx.showError("OUT_OF_WORKSPACE", `Unable to inspect Git diff for "${relativePath}".`);

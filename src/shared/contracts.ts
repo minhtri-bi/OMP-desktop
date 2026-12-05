@@ -1,5 +1,7 @@
 export * from "./git-contracts";
 import type {
+  CreateWorktreeErrorCode,
+  CreateWorktreeRequest,
   TerminalCreateResult,
   TerminalExitEvent,
   TerminalOutputEvent,
@@ -346,6 +348,20 @@ export interface OpenFolderResult {
   chat: ChatThread;
 }
 
+export type CreateWorktreeResult =
+  | {
+      ok: true;
+      workspace: WorkspaceDescriptor;
+      chat: ChatThread;
+      branch: string;
+      worktreePath: string;
+    }
+  | {
+      ok: false;
+      code: CreateWorktreeErrorCode;
+      message: string;
+    };
+
 export type ClearContextResult =
   | { ok: true; droppedCount: number }
   | { ok: false; code?: string; error: string };
@@ -371,6 +387,7 @@ export interface DesktopBridgeApi {
   searchWorkspaceFiles(workspaceId: string, query: string, limit?: number): Promise<WorkspaceSearchResult | null>;
   getWorkspaceGitStatus(workspaceId: string): Promise<WorkspaceGitStatus | null>;
   getWorkspaceGitDiff(workspaceId: string, relativePath: string): Promise<WorkspaceGitDiff | null>;
+  createWorkspaceWorktree(request: CreateWorktreeRequest): Promise<CreateWorktreeResult>;
   createTerminalSession(workspaceId: string, cols?: number, rows?: number): Promise<TerminalCreateResult>;
   writeTerminalInput(sessionId: string, data: string): Promise<{ ok: boolean; error?: string }>;
   resizeTerminal(sessionId: string, cols: number, rows: number): Promise<{ ok: boolean }>;
