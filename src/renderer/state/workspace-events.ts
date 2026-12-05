@@ -1,5 +1,8 @@
 import type { WorkspaceFsChangeEvent } from "../../shared/contracts";
-import { getActiveTab, type ShellContext } from "./shell-state";
+import { getActiveTab, type OpenTab, type ShellContext } from "./shell-state";
+
+const SELF_SAVE_VERIFY_WINDOW_MS = 2_000;
+const MTIME_EPSILON_MS = 0.001;
 
 function normalizeRelPathLower(relPath: string): string {
   return relPath.replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").toLowerCase();
@@ -22,6 +25,48 @@ export function isSourceTabAffectedByFsChange(
   return false;
 }
 
+async function verifyExternalChangeAfterRecentSave(
+  ctx: ShellContext,
+  tab: OpenTab,
+): Promise<void> {
+  if (!tab.descriptor || !tab.owningBinding || !tab.sourceData) {
+    return;
+  }
+  try {
+    const fresh = await ctx.api.readSourceFile(tab.descriptor.canonicalPath, tab.owningBinding);
+    if (!ctx.state.openTabs.includes(tab) || !tab.sourceData) {
+      return;
+    }
+    const hashDiffers =
+      fresh.contentHash !== undefined &&
+      tab.sourceData.contentHash !== undefined &&
+      fresh.contentHash !== tab.sourceData.contentHash;
+    const mtimeDiffers =
+      fresh.contentHash === undefined &&
+      fresh.mtimeMs !== undefined &&
+      tab.sourceData.mtimeMs !== undefined &&
+      Math.abs(fresh.mtimeMs - tab.sourceData.mtimeMs) > MTIME_EPSILON_MS;
+
+    if (hashDiffers || mtimeDiffers) {
+      if (!tab.externallyModified) {
+        tab.externallyModified = true;
+        ctx.renderTabStrip();
+        if (ctx.state.activeTabKey === tab.tabKey) {
+          ctx.renderToolbar(tab);
+        }
+      }
+    }
+  } catch {
+    if (ctx.state.openTabs.includes(tab) && !tab.externallyModified) {
+      tab.externallyModified = true;
+      ctx.renderTabStrip();
+      if (ctx.state.activeTabKey === tab.tabKey) {
+        ctx.renderToolbar(tab);
+      }
+    }
+  }
+}
+
 export function handleWorkspaceFsChanged(
   ctx: ShellContext,
   event: WorkspaceFsChangeEvent,
@@ -34,6 +79,7 @@ export function handleWorkspaceFsChanged(
 
   let anyTabMarked = false;
   let activeTabMarked = false;
+  const now = Date.now();
 
   for (const tab of state.openTabs) {
     if (
@@ -46,6 +92,10 @@ export function handleWorkspaceFsChanged(
     }
 
     if (isSourceTabAffectedByFsChange(tab.descriptor.displayPath, event.changedRelativePaths)) {
+      if (tab.recentlySavedAt && now - tab.recentlySavedAt < SELF_SAVE_VERIFY_WINDOW_MS) {
+        void verifyExternalChangeAfterRecentSave(ctx, tab);
+        continue;
+      }
       if (!tab.externallyModified) {
         tab.externallyModified = true;
         anyTabMarked = true;

@@ -10,6 +10,7 @@ import type {
 } from "../../shared/contracts";
 import type { OpenUrlPromptItem } from "../dialog-cards";
 import type { PdfPreviewController } from "../pdf-viewer";
+import type { SourceEditorController } from "../views/source-editor";
 
 declare global {
   interface Window {
@@ -24,6 +25,12 @@ export interface OpenTab {
   descriptor?: ResolvedPreviewDescriptor;
   owningBinding?: ChatWorkspaceBinding;
   sourceData?: SourceFileContent;
+  draftContent?: string;
+  dirty?: boolean;
+  saving?: boolean;
+  readOnlyReason?: string | null;
+  saveConflict?: { diskMtimeMs?: number; message: string } | null;
+  recentlySavedAt?: number;
   externallyModified?: boolean;
   pdfBytes?: Uint8Array;
   pdfPage?: number;
@@ -60,6 +67,7 @@ export interface ShellElements {
   breadcrumbSiblingsEl: HTMLElement;
   previewToolbarEl: HTMLElement;
   previewEmptyEl: HTMLElement;
+  sourceConflictBannerEl: HTMLElement;
   sourceViewerEl: HTMLElement;
   pdfViewerEl: HTMLElement;
   pdfCanvasEl: HTMLCanvasElement;
@@ -106,6 +114,7 @@ export interface ShellContext {
   state: ShellState;
   els: ShellElements;
   pdfController: PdfPreviewController;
+  sourceEditor: SourceEditorController;
   showError: (code: string, message: string) => void;
   clearError: () => void;
   hideSiblingPopover: () => void;
@@ -122,6 +131,7 @@ export interface ShellContext {
   renderTabStrip: () => void;
   renderBreadcrumbs: (tab: OpenTab) => void;
   renderToolbar: (tab: OpenTab) => void;
+  renderConflictBanner: (tab: OpenTab | undefined) => void;
   activateTab: (tabKey: string | null) => Promise<void>;
   closeTab: (tabKey: string) => Promise<void>;
   syncActiveIsolatedViewBounds: () => Promise<void>;
@@ -133,6 +143,8 @@ export interface ShellContext {
   ) => Promise<void>;
   closeScopedFolderPopover: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
   reloadSourceTab: (tabKey: string) => Promise<void>;
+  saveSourceTab: (tabKey: string, options?: { forceOverwrite?: boolean }) => Promise<void>;
+  revertSourceTab: (tabKey: string) => void;
 }
 
 export function createShellState(): ShellState {
@@ -184,6 +196,7 @@ export function queryShellElements(): ShellElements {
     breadcrumbSiblingsEl: document.getElementById("breadcrumb-siblings")!,
     previewToolbarEl: document.getElementById("preview-toolbar")!,
     previewEmptyEl: document.getElementById("preview-empty")!,
+    sourceConflictBannerEl: document.getElementById("source-conflict-banner")!,
     sourceViewerEl: document.getElementById("source-viewer")!,
     pdfViewerEl: document.getElementById("pdf-viewer")!,
     pdfCanvasEl: document.getElementById("pdf-canvas") as HTMLCanvasElement,

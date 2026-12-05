@@ -3,6 +3,7 @@ import { handleIncomingChatMessage, handleIncomingOmpEvent } from "./state/omp-e
 import {
   createShellState,
   getActiveChat,
+  getActiveTab,
   queryShellElements,
   type ShellContext,
 } from "./state/shell-state";
@@ -24,27 +25,32 @@ import {
   openBrowserTab,
   openFileReference,
   reloadSourceTab,
+  revertSourceTab,
+  saveSourceTab,
   syncActiveIsolatedViewBounds,
 } from "./views/preview-pane";
-import { renderToolbar } from "./views/preview-toolbar";
+import { renderConflictBanner, renderToolbar } from "./views/preview-toolbar";
 import { closeQuickSearch, openQuickSearch } from "./views/quick-search";
 import {
   closeScopedFolderPopover,
   openScopedFolderPopover,
 } from "./views/scoped-folder-popover";
 import { renderChatList, renderWorkspaces } from "./views/sidebar";
+import { SourceEditorController } from "./views/source-editor";
 import { renderTabStrip } from "./views/tab-strip";
 
 const api = window.ompDesktop;
 const state = createShellState();
 const els = queryShellElements();
 const pdfController = new PdfPreviewController(els.pdfCanvasEl);
+const sourceEditor = new SourceEditorController(els.sourceViewerEl);
 
 const ctx: ShellContext = {
   api,
   state,
   els,
   pdfController,
+  sourceEditor,
   showError: (code, message) => showError(ctx, code, message),
   clearError: () => clearError(ctx),
   hideSiblingPopover: () => hideSiblingPopover(ctx),
@@ -61,6 +67,7 @@ const ctx: ShellContext = {
   renderTabStrip: () => renderTabStrip(ctx),
   renderBreadcrumbs: (tab) => renderBreadcrumbs(ctx, tab),
   renderToolbar: (tab) => renderToolbar(ctx, tab),
+  renderConflictBanner: (tab) => renderConflictBanner(ctx, tab),
   activateTab: (tabKey) => activateTab(ctx, tabKey),
   closeTab: (tabKey) => closeTab(ctx, tabKey),
   syncActiveIsolatedViewBounds: () => syncActiveIsolatedViewBounds(ctx),
@@ -70,6 +77,8 @@ const ctx: ShellContext = {
     openScopedFolderPopover(ctx, owningBinding, relativeDir),
   closeScopedFolderPopover: (options) => closeScopedFolderPopover(ctx, options),
   reloadSourceTab: (tabKey) => reloadSourceTab(ctx, tabKey),
+  saveSourceTab: (tabKey, options) => saveSourceTab(ctx, tabKey, options),
+  revertSourceTab: (tabKey) => revertSourceTab(ctx, tabKey),
 };
 
 function flushPendingDraftSync(): void {
@@ -97,6 +106,17 @@ window.addEventListener("keydown", (ev) => {
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "p") {
     ev.preventDefault();
     void ctx.openQuickSearch();
+    return;
+  }
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "s") {
+    const hasOpenModal =
+      !els.quickSearchModalEl.classList.contains("hidden") ||
+      !els.scopedFolderModalEl.classList.contains("hidden");
+    const active = getActiveTab(state);
+    if (!hasOpenModal && active?.kind === "source" && !active.readOnlyReason) {
+      ev.preventDefault();
+      void ctx.saveSourceTab(active.tabKey);
+    }
   }
 });
 

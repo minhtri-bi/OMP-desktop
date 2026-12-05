@@ -64,10 +64,16 @@ export interface WorkspaceFsChangeEvent {
 
 ## 3. Slice 3B — Validated Workspace-Contained Code Editor (Frozen for 3B)
 
-- **Write containment (`ACC-09`)**: `writeSourceFile(canonicalPath, owningBinding, content, expectedMtimeMs?)` MUST authorize the target through `authorizeCanonicalReadPath` (rejecting standalone arbitrary paths, symlink/junction escapes, UNC, ADS, and reserved DOS names).
-- **Atomic writes**: Write to a sibling temporary file inside the target directory, flush, and atomically rename into place so partial writes never corrupt workspace files.
-- **External modification conflict detection**: Compare current disk `mtimeMs` against `expectedMtimeMs` before overwriting. If OMP or an external process modified the file since load, refuse silent overwrite (`CONFLICT`) and present a non-destructive conflict banner (`Reload from Disk` / `Overwrite Disk`).
-- **Tab deduplication**: Preserves `ACC-02` case-insensitive `PreviewTabKey` deduplication and dirty-state indicator in the shared tab strip.
+- **IPC Channel (`DesktopBridgeApi` ↔ `src/preload/preload.ts` ↔ `src/main/`)**:
+  - `writeSourceFile(request: WriteSourceFileRequest): Promise<WriteSourceFileResult>`
+  - Channel: `omp-desktop:write-source`
+  - `SourceFileContent` includes `contentHash?: string` (SHA-256 hex for non-truncated reads) alongside `mtimeMs?: number` so save conflict checks detect same-millisecond external edits deterministically.
+- **Write containment & read-only rules (`ACC-09`)**:
+  - Standalone chat attachments (`kind: "standalone"`) and truncated files (`> 2 MB`) are strictly read-only in the editor; Main rejects standalone writes before touching disk with `STANDALONE_READ_ONLY` and rejects payloads `> 2 MB` with `FILE_TOO_LARGE`.
+  - For project workspaces, Main validates `owningBinding.workspaceId` and exact case-sensitive `owningBinding.workspaceRoot` purely in memory against `MainAppStore` before any filesystem call, reconstructs a trusted binding from the store, and authorizes the target via `authorizeCanonicalReadPath` + `safeWalkWithinCanonicalRoot` (rejecting symlink/junction escapes, symlinked roots, directories, UNC, ADS, and reserved DOS names).
+- **Atomic writes**: Write UTF-8 bytes to a sibling `.omp-save-*.tmp` file (`O_CREAT | O_EXCL`, ignored by `WorkspaceWatcherManager`), flush via `fs.fsyncSync`, re-verify the target path is still a non-symlink regular file inside `canonicalRoot`, and atomically rename into place (always unlinking the temp file on failure).
+- **External modification conflict detection**: Compare current disk `contentHash` and `mtimeMs` against `expectedContentHash` / `expectedMtimeMs` before overwriting. If OMP or an external process modified the file since load (and `forceOverwrite` is not set), refuse silent overwrite (`CONFLICT`) and present a non-destructive conflict banner (`Reload from Disk` / `Overwrite Disk`). Self-saves verify disk hash/mtime before displaying `"Changed on disk"` to avoid false-positive watcher banners.
+- **Tab deduplication & state preservation**: Preserves `ACC-02` case-insensitive `PreviewTabKey` deduplication, per-tab CodeMirror 6 undo history and unsaved buffer across tab switches, line-anchor highlighting (`.source-line.highlighted`), and dirty-state indicators in the shared tab strip.
 
 ---
 

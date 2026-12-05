@@ -7,6 +7,7 @@ import type {
   OmpAdapterEvent,
   PreviewBounds,
   WorkspaceFsChangeEvent,
+  WriteSourceFileRequest,
 } from "../shared/contracts";
 
 const bridge: DesktopBridgeApi = {
@@ -22,6 +23,8 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:resolve-link", request),
   readSourceFile: (canonicalPath: string, owningBinding: ChatWorkspaceBinding) =>
     ipcRenderer.invoke("omp-desktop:read-source", canonicalPath, owningBinding),
+  writeSourceFile: (request: WriteSourceFileRequest) =>
+    ipcRenderer.invoke("omp-desktop:write-source", request),
   readPdfBytes: (canonicalPath: string, owningBinding: ChatWorkspaceBinding) =>
     ipcRenderer.invoke("omp-desktop:read-pdf-bytes", canonicalPath, owningBinding),
   openIsolatedView: (params) => ipcRenderer.invoke("omp-desktop:open-isolated-view", params),

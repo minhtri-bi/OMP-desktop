@@ -1,5 +1,54 @@
 import type { OpenTab, ShellContext } from "../state/shell-state";
 
+export function renderConflictBanner(ctx: ShellContext, tab: OpenTab | undefined): void {
+  const banner = ctx.els.sourceConflictBannerEl;
+  banner.innerHTML = "";
+  if (!tab || tab.kind !== "source" || !tab.saveConflict) {
+    banner.classList.add("hidden");
+    return;
+  }
+
+  const body = document.createElement("div");
+  body.className = "conflict-banner-body";
+
+  const title = document.createElement("strong");
+  title.textContent = "Disk Conflict";
+
+  const msg = document.createElement("span");
+  msg.textContent =
+    tab.saveConflict.message ||
+    "File changed on disk by another process (e.g., OMP). Choose how to resolve:";
+
+  body.append(title, msg);
+
+  const actions = document.createElement("div");
+  actions.className = "conflict-banner-actions";
+
+  const reloadBtn = document.createElement("button");
+  reloadBtn.type = "button";
+  reloadBtn.className = "btn btn-subtle";
+  reloadBtn.dataset.testid = "source-conflict-reload-btn";
+  reloadBtn.textContent = "Reload from Disk";
+  reloadBtn.disabled = Boolean(tab.saving);
+  reloadBtn.addEventListener("click", () => {
+    void ctx.reloadSourceTab(tab.tabKey);
+  });
+
+  const overwriteBtn = document.createElement("button");
+  overwriteBtn.type = "button";
+  overwriteBtn.className = "btn btn-danger";
+  overwriteBtn.dataset.testid = "source-conflict-overwrite-btn";
+  overwriteBtn.textContent = "Overwrite Disk";
+  overwriteBtn.disabled = Boolean(tab.saving);
+  overwriteBtn.addEventListener("click", () => {
+    void ctx.saveSourceTab(tab.tabKey, { forceOverwrite: true });
+  });
+
+  actions.append(reloadBtn, overwriteBtn);
+  banner.append(body, actions);
+  banner.classList.remove("hidden");
+}
+
 export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
   const { state, els, api, pdfController } = ctx;
   els.previewToolbarEl.innerHTML = "";
@@ -86,14 +135,28 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
     const anchorText = tab.descriptor?.anchor
       ? ` · L${tab.descriptor.anchor.startLine}${tab.descriptor.anchor.endLine ? `-L${tab.descriptor.anchor.endLine}` : ""}`
       : "";
-    info.textContent = `${tab.sourceData?.language ?? "text"} · ${tab.sourceData?.lineCount ?? 0} lines${anchorText}`;
+    const liveLineCount = (tab.draftContent ?? tab.sourceData?.content ?? "").split(/\r?\n/).length;
+    info.textContent = `${tab.sourceData?.language ?? "text"} · ${liveLineCount} lines${anchorText}`;
     left.append(info);
-    els.previewToolbarEl.append(left);
 
-    if (tab.externallyModified) {
-      const right = document.createElement("div");
-      right.className = "toolbar-group";
+    if (tab.readOnlyReason) {
+      const roBadge = document.createElement("span");
+      roBadge.className = "readonly-badge";
+      roBadge.dataset.testid = "source-readonly-badge";
+      roBadge.textContent = tab.readOnlyReason;
+      left.append(roBadge);
+    } else if (tab.dirty) {
+      const dirtyBadge = document.createElement("span");
+      dirtyBadge.className = "dirty-badge";
+      dirtyBadge.dataset.testid = "source-dirty-badge";
+      dirtyBadge.textContent = tab.saving ? "Saving…" : "Unsaved";
+      left.append(dirtyBadge);
+    }
 
+    const right = document.createElement("div");
+    right.className = "toolbar-group";
+
+    if (tab.externallyModified && !tab.saveConflict) {
       const badge = document.createElement("span");
       badge.className = "external-change-badge";
       badge.dataset.testid = "source-external-change-badge";
@@ -109,8 +172,34 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
       });
 
       right.append(badge, reloadBtn);
-      els.previewToolbarEl.append(right);
     }
+
+    if (!tab.readOnlyReason) {
+      const revertBtn = document.createElement("button");
+      revertBtn.type = "button";
+      revertBtn.className = "btn btn-subtle";
+      revertBtn.dataset.testid = "source-revert-btn";
+      revertBtn.textContent = "Revert";
+      revertBtn.disabled = !tab.dirty || Boolean(tab.saving);
+      revertBtn.addEventListener("click", () => {
+        ctx.revertSourceTab(tab.tabKey);
+      });
+
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = tab.dirty ? "btn btn-primary" : "btn btn-subtle";
+      saveBtn.dataset.testid = "source-save-btn";
+      saveBtn.title = "Save (Ctrl+S)";
+      saveBtn.textContent = tab.saving ? "Saving…" : "Save";
+      saveBtn.disabled = !tab.dirty || Boolean(tab.saving);
+      saveBtn.addEventListener("click", () => {
+        void ctx.saveSourceTab(tab.tabKey);
+      });
+
+      right.append(revertBtn, saveBtn);
+    }
+
+    els.previewToolbarEl.append(left, right);
     return;
   }
 

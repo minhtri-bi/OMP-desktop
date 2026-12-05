@@ -444,6 +444,162 @@ test("Slice 3A: Cross-project folder-link popover, Quick File Search (Ctrl+P) wi
   expect(diagnostics.attachmentUploadCount).toBe(0);
 });
 
+test("Slice 3B (ACC-09): CodeMirror 6 editor edit/revert/save (Ctrl+S), external disk conflict resolution, read-only standalone guard, and write containment", async () => {
+  const wsA = path.join(fixtureCopyRoot, "workspace-a");
+  const helloPath = path.join(wsA, "src", "hello.ts");
+  const outsideSecretPath = path.join(fixtureCopyRoot, "outside-workspace", "secret.txt");
+
+  // 1. Verify CodeMirror 6 renders src/hello.ts with preserved .source-line / .highlighted decorations
+  await page.getByTestId("chat-link-link-source").click();
+  await expect(page.getByTestId("source-viewer").locator(".cm-editor")).toBeVisible();
+  const cmContent = page.getByTestId("source-viewer").locator(".cm-content");
+  await expect(cmContent).toBeVisible();
+  await expect(cmContent).toContainText("WORKSPACE_A_HELLO_TS");
+  await expect(page.locator(".source-line.highlighted")).toHaveCount(6);
+  await expect(page.getByTestId("source-save-btn")).toBeDisabled();
+  await expect(page.getByTestId("source-revert-btn")).toBeDisabled();
+
+  // 2. Edit buffer -> verify dirty state & Revert restores disk content cleanly
+  await cmContent.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\n// SLICE3B_REVERT_TEMP");
+  await expect(cmContent).toContainText("SLICE3B_REVERT_TEMP");
+  await expect(page.getByTestId("tab-dirty-dot")).toBeVisible();
+  await expect(page.getByTestId("source-dirty-badge")).toHaveText("Unsaved");
+  await expect(page.getByTestId("source-save-btn")).toBeEnabled();
+  await expect(page.getByTestId("source-revert-btn")).toBeEnabled();
+
+  await page.getByTestId("source-revert-btn").click();
+  await expect(cmContent).not.toContainText("SLICE3B_REVERT_TEMP");
+  await expect(page.getByTestId("tab-dirty-dot")).toBeHidden();
+  await expect(page.getByTestId("source-save-btn")).toBeDisabled();
+
+  // 3. Edit buffer -> switch to another tab and back preserves unsaved edits & ACC-02 deduplication
+  const tabsBeforeEdit = await page.getByTestId("preview-tab-item").count();
+  await cmContent.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\n// SLICE3B_SAVED_EDIT");
+  await expect(page.getByTestId("tab-dirty-dot")).toBeVisible();
+
+  await page.getByTestId("chat-link-link-pdf").click();
+  await expect(page.getByTestId("pdf-viewer")).toBeVisible();
+  await page.getByTestId("chat-link-link-source-case-variant").click();
+  await expect(page.getByTestId("preview-tab-item")).toHaveCount(tabsBeforeEdit);
+  await expect(cmContent).toContainText("SLICE3B_SAVED_EDIT");
+  await expect(page.getByTestId("tab-dirty-dot")).toBeVisible();
+
+  // 4. Save via Ctrl+S -> writes atomically to disk, clears dirty, and does NOT trigger false "Changed on disk"
+  await cmContent.click();
+  await page.keyboard.press("Control+s");
+  await expect(page.getByTestId("tab-dirty-dot")).toBeHidden();
+  await expect(page.getByTestId("source-save-btn")).toBeDisabled();
+  expect(fs.readFileSync(helloPath, "utf8")).toContain("// SLICE3B_SAVED_EDIT");
+
+  // Wait past watcher debounce (150ms) to confirm self-save does not raise a false external change badge
+  await page.waitForTimeout(450);
+  await expect(page.getByTestId("source-external-change-badge")).toBeHidden();
+
+  // 5. External disk conflict detection (simulating OMP editing the file while user has unsaved changes)
+  await cmContent.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\n// SLICE3B_LOCAL_CONFLICT");
+  await expect(page.getByTestId("source-save-btn")).toBeEnabled();
+
+  fs.appendFileSync(helloPath, "\n// SLICE3B_OMP_DISK_EDIT\n", "utf8");
+  await page.getByTestId("source-save-btn").click();
+  await expect(page.getByTestId("source-conflict-banner")).toBeVisible();
+  // Disk must NOT have been silently overwritten
+  expect(fs.readFileSync(helloPath, "utf8")).toContain("// SLICE3B_OMP_DISK_EDIT");
+  expect(fs.readFileSync(helloPath, "utf8")).not.toContain("// SLICE3B_LOCAL_CONFLICT");
+
+  // Resolve via Overwrite Disk
+  await page.getByTestId("source-conflict-overwrite-btn").click();
+  await expect(page.getByTestId("source-conflict-banner")).toBeHidden();
+  await expect(page.getByTestId("tab-dirty-dot")).toBeHidden();
+  expect(fs.readFileSync(helloPath, "utf8")).toContain("// SLICE3B_LOCAL_CONFLICT");
+
+  // Trigger a second conflict and resolve via Reload from Disk
+  await cmContent.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\n// SLICE3B_DISCARD_ME");
+  fs.appendFileSync(helloPath, "\n// SLICE3B_DISK_RELOAD_WINS\n", "utf8");
+  await page.getByTestId("source-save-btn").click();
+  await expect(page.getByTestId("source-conflict-banner")).toBeVisible();
+  await page.getByTestId("source-conflict-reload-btn").click();
+  await expect(page.getByTestId("source-conflict-banner")).toBeHidden();
+  await expect(cmContent).toContainText("SLICE3B_DISK_RELOAD_WINS");
+  await expect(cmContent).not.toContainText("SLICE3B_DISCARD_ME");
+  await expect(page.getByTestId("tab-dirty-dot")).toBeHidden();
+
+  // 6. Standalone attached file opens read-only and direct IPC writes are blocked
+  await page.getByTestId("chat-item-chat-standalone-default").click();
+  await page.getByTestId("chat-link-standalone-attached-link").click();
+  await expect(page.getByTestId("source-readonly-badge")).toHaveText("Read-only (attached)");
+  await expect(page.getByTestId("source-save-btn")).toHaveCount(0);
+
+  const ipcGuardResults = await page.evaluate(
+    async ({ helloFile, escapeTarget, outsideDir }) => {
+      const standaloneRes = await window.ompDesktop.writeSourceFile({
+        canonicalPath: helloFile,
+        owningBinding: {
+          kind: "standalone",
+          chatId: "chat-standalone-default",
+          attachedCanonicalPaths: [helloFile],
+        },
+        content: "blocked standalone write",
+      });
+
+      const forgedRes = await window.ompDesktop.writeSourceFile({
+        canonicalPath: `${outsideDir}/secret.txt`,
+        owningBinding: {
+          kind: "project",
+          workspaceId: "ws-forged",
+          workspaceRoot: outsideDir,
+          workspaceDisplayName: "outside-workspace",
+        },
+        content: "blocked forged write",
+      });
+
+      const escapeRes = await window.ompDesktop.writeSourceFile({
+        canonicalPath: escapeTarget,
+        owningBinding: {
+          kind: "project",
+          workspaceId: "ws-fixture-a",
+          workspaceRoot: helloFile.replace(/[\\/]src[\\/]hello\.ts$/i, ""),
+          workspaceDisplayName: "workspace-a",
+        },
+        content: "blocked symlink write",
+      });
+
+      return { standaloneRes, forgedRes, escapeRes };
+    },
+    {
+      helloFile: helloPath,
+      escapeTarget: path.join(wsA, symlinkRelativeTarget),
+      outsideDir: path.join(fixtureCopyRoot, "outside-workspace"),
+    },
+  );
+
+  expect(ipcGuardResults.standaloneRes.ok).toBe(false);
+  if (!ipcGuardResults.standaloneRes.ok) {
+    expect(ipcGuardResults.standaloneRes.code).toBe("STANDALONE_READ_ONLY");
+  }
+  expect(ipcGuardResults.forgedRes.ok).toBe(false);
+  if (!ipcGuardResults.forgedRes.ok) {
+    expect(ipcGuardResults.forgedRes.code).toBe("OUT_OF_WORKSPACE");
+  }
+  expect(ipcGuardResults.escapeRes.ok).toBe(false);
+  if (!ipcGuardResults.escapeRes.ok) {
+    expect(ipcGuardResults.escapeRes.code).toBe("OUT_OF_WORKSPACE");
+  }
+  expect(fs.readFileSync(outsideSecretPath, "utf8")).toContain("OUTSIDE_WORKSPACE_SENTINEL_DO_NOT_OPEN");
+
+  // ACC-08 preserved: editing, saving, and conflict resolution emit zero OMP prompts or uploads
+  const diagnostics = await page.evaluate(() => window.ompDesktop.getDiagnostics());
+  expect(diagnostics.promptRequestCount).toBe(0);
+  expect(diagnostics.attachmentUploadCount).toBe(0);
+});
+
 test("Open Folder creates a bound project chat and displays OMP replies via onOmpEvent", async () => {
   const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-omp-"));
   const openedFolder = path.join(stubDir, "opened-project");

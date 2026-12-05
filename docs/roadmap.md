@@ -1,6 +1,6 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #7) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #9) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
@@ -17,7 +17,7 @@ flowchart LR
     S0["Stages 0-2\nHarness, ADRs, MVP,\nLive OMP (PR #1-#6) ✅"]
     S25A["Stage 2.5A\nHarness v2.1 Sensors\n& Devin Gate ✅"]
     S25B["Stage 2.5B\nShell Modularization\n(PR #7) ✅"]
-    S3["Stage 3\nWorkspace Dev Loop\n(Slice 3A Active) 🔜"]
+    S3["Stage 3\nWorkspace Dev Loop\n(Slice 3A ✅, 3B Active) 🔜"]
     S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees"]
     S5["Stage 5\nVisible Browser Pro &\nNative Host Tools"]
     S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
@@ -37,6 +37,7 @@ flowchart LR
 | **Stage 2 (Gate 0) — Live OMP & Durability** | PR #6 (`f5d1acc`) | Live OMP streaming + Stop/Abort, declarative zero-`innerHTML` approval/dialog cards (`confirm`, `select`, `input`/`secret`, `ask`, `open_url`), `NO_CONFIGURED_MODEL` onboarding, atomic durable state persistence with corrupt-primary backup guard (`state-store.ts`), Win32 Job Object supervision (`win32-job.ts`), standalone `.git` sentinel, `set_ask_dialog` startup ordering + early `select` fallback, and real-runtime session resume probe. |
 | **Stage 2.5A — Harness v2.1 Sensors & Devin Gate** | `1747707`, `505e02d`, Harness v2.1 | Updated [`docs/design.md`](design.md), `docs/roadmap.md`, [`sprint-contract.md`](templates/sprint-contract.md), [`evaluator-checklist.md`](templates/evaluator-checklist.md), read-only `agent-reach` route, mandatory `Devin Review` stage-done gate (`HARNESS-05`), hardened computational sensors ([`check-harness-static.mjs`](../scripts/check-harness-static.mjs), [`check-arch.mjs`](../scripts/check-arch.mjs), [`check-docs-sync.mjs`](../scripts/check-docs-sync.mjs), [`check-pr-gate.mjs`](../scripts/check-pr-gate.mjs)), and unit test coverage. |
 | **Stage 2.5B — Modular Shell Refactor & CSS Bundling** | PR #7 (`aec806c`) | Split all 6 legacy `> 500`-line TypeScript modules (`app.ts`, `main.ts`, `omp-adapter.ts`, `path-resolver.ts`, `dialog-cards.ts`, `link-parser.ts`) into 36 cohesive modules (`<= 485` lines max), emptied `LEGACY_LINE_CAPS` in [`scripts/check-arch.mjs`](../scripts/check-arch.mjs), and split `src/renderer/styles.css` into modular partials bundled via `esbuild` in [`scripts/build.mjs`](../scripts/build.mjs) with zero regressions. |
+| **Stage 3 / Slice 3A — Quick File Search, Watcher & Cross-Project Folder Links** | PR #8 (`95b63a8`), PR #9 (`9bf4e6e`) | Resolved cross-project folder-link UX in [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md), froze [`docs/contracts/workspace-editor-and-diff.md`](contracts/workspace-editor-and-diff.md), shipped `Ctrl+P` Quick File Search (including `WebContentsView` focus interception & airspace restore), recursive workspace `FSWatcher` with live Explorer sync and non-destructive `Changed on disk` reload, scoped cross-project folder popover, and hardened TOCTOU/allowlist containment. |
 
 ---
 
@@ -48,8 +49,8 @@ flowchart LR
   - [`docs/contracts/workspace-editor-and-diff.md`](contracts/workspace-editor-and-diff.md) *(Frozen v1.0)*: workspace-contained search & file watching, validated workspace-contained saves, atomic writes, external modification conflict detection (when OMP edits an open file), and read-only Git status/diff inspection.
   - `docs/contracts/terminal-pty.md` *(Freeze before Slice 3D)*: Windows ConPTY lifecycle bound to the same Win32 Job Object supervisor, locked to the selected project workspace root, and disabled in standalone chats.
 - **Independent worktree slices:**
-  1. **Slice 3A — Quick File Search (`Ctrl+P`), File Watcher & Cross-Project Folder-Link Resolution *(Active Slice — `work/stage3a-search-watcher`)*:** Close the remaining open UX item in [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md) and add fast workspace-scoped file search, live file watching, and cross-project scoped folder popovers.
-  2. **Slice 3B — Code Editor (CodeMirror 6) in Shared Tab Strip:** Upgrade the source viewer to an editable buffer with syntax highlighting, Save/Revert, external change banner, and preserved case-insensitive tab deduplication (`ACC-02`).
+  1. **Slice 3A — Quick File Search (`Ctrl+P`), File Watcher & Cross-Project Folder-Link Resolution *(DONE — PR #8 `95b63a8`, PR #9 `9bf4e6e`)*:** Closed the remaining open UX item in [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md) and shipped workspace-scoped file search, live file watching, and cross-project scoped folder popovers.
+  2. **Slice 3B — Code Editor (CodeMirror 6) in Shared Tab Strip *(Active Slice — `work/stage3b-code-editor`)*:** Upgrade the source viewer to an editable CodeMirror 6 buffer with syntax highlighting, Save/Revert, external change conflict banner, and preserved case-insensitive tab deduplication (`ACC-02`).
   3. **Slice 3C — Git Changed-Files Review Rail & Inline Diff:** Show working-tree changed files scoped to the owning workspace, inspect inline hunks, and send targeted review comments into the chat composer.
   4. **Slice 3D — Integrated Windows Terminal (ConPTY):** Project-scoped terminal tab/drawer supervised under the Win32 Job Object.
 - **New acceptance tests:**
