@@ -70,3 +70,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "unit tests failed with exit code $LASTEXITCODE." }
           npm run test:e2e
           if ($LASTEXITCODE -ne 0) { throw "Windows Electron E2E tests failed with exit code $LASTEXITCODE." }
+
+      - name: Package Windows unpacked RC & audit Electron Fuses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CSC_IDENTITY_AUTO_DISCOVERY = 'false'
+          npm run check:fuses
+          if ($LASTEXITCODE -ne 0) { throw "Electron Fuses policy check failed with exit code $LASTEXITCODE." }
+          npm run pack:win:dir
+          if ($LASTEXITCODE -ne 0) { throw "Windows unpacked packaging failed with exit code $LASTEXITCODE." }
+          npm run verify:pack:win
+          if ($LASTEXITCODE -ne 0) { throw "Packaged Windows binary audit failed with exit code $LASTEXITCODE." }

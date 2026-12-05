@@ -1,6 +1,6 @@
 {
   "name": "omp-desktop",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "Windows-first desktop workspace around the installed OMP runtime with side-by-side file previews and isolated browser tabs.",
   "main": "dist/main/main.cjs",
@@ -12,6 +12,9 @@
     "check:pr-gate": "node scripts/check-pr-gate.mjs",
     "check:all": "npm run check:harness-static && npm run check:arch && npm run check:docs && npm run check:fuses && npm run typecheck",
     "build": "node scripts/build.mjs",
+    "pack:win:dir": "npm run build && electron-builder --win --x64 --dir --publish never",
+    "pack:win": "npm run build && electron-builder --win --x64 --publish never",
+    "verify:pack:win": "node scripts/verify-packaged-win.mjs",
     "typecheck": "tsc --noEmit",
     "start": "npm run build && electron .",
     "test": "vitest run",
@@ -40,6 +43,7 @@
     "@playwright/test": "1.65.1",
     "@types/node": "^22.15.0",
     "electron": "45.4.1",
+    "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.1.1"
