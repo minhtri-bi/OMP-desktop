@@ -5,7 +5,7 @@ export function renderBrowserToolbar(ctx: ShellContext, tab: OpenTab): void {
   const { els, api } = ctx;
 
   const navGroup = document.createElement("div");
-  navGroup.className = "toolbar-group";
+  navGroup.className = "toolbar-group browser-nav-group";
 
   const backBtn = document.createElement("button");
   backBtn.type = "button";
@@ -71,7 +71,7 @@ export function renderBrowserToolbar(ctx: ShellContext, tab: OpenTab): void {
   });
 
   const rightGroup = document.createElement("div");
-  rightGroup.className = "toolbar-group";
+  rightGroup.className = "toolbar-group browser-right-group";
 
   const devToolsBtn = document.createElement("button");
   devToolsBtn.type = "button";

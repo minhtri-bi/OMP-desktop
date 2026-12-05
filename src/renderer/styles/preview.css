@@ -121,12 +121,15 @@
 }
 
 .preview-toolbar {
-  height: 38px;
-  padding: 0 12px;
+  min-height: 38px;
+  height: auto;
+  padding: 4px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
+  row-gap: 4px;
   background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-hairline);
   flex-shrink: 0;
@@ -483,6 +486,11 @@
 .term-fg-white { color: #f3f4f6; }
 
 /* Browser Pro Toolbar & Localhost Preview Bar */
+.browser-nav-group,
+.browser-right-group {
+  flex-shrink: 0;
+}
+
 .browser-nav-btn {
   min-width: 28px;
   padding: 3px 7px;
@@ -490,14 +498,14 @@
 }
 
 .browser-url-form {
-  flex: 1;
-  min-width: 140px;
+  flex: 1 1 160px;
+  min-width: 120px;
 }
 
 .browser-url-form .url-input {
-  flex: 1;
-  width: auto;
-  min-width: 120px;
+  flex: 1 1 80px;
+  width: 0;
+  min-width: 80px;
 }
 
 .browser-profile-badge {
