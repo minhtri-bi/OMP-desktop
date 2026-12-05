@@ -173,6 +173,13 @@
           <div id="queued-messages-bar" class="queued-messages-bar hidden" data-testid="queued-messages-bar"></div>
 
           <form id="composer-form" class="composer" data-testid="composer-form">
+            <div
+              id="slash-command-popover"
+              class="slash-popover hidden"
+              role="listbox"
+              aria-label="Slash commands, skills, and tools"
+              data-testid="slash-command-popover"
+            ></div>
             <div id="standalone-attachments" class="attachment-strip hidden" data-testid="standalone-attachments"></div>
             <div class="composer-row">
               <textarea
@@ -180,6 +187,9 @@
                 class="composer-input"
                 rows="2"
                 placeholder="Message OMP — Enter to send · Shift+Enter for newline"
+                aria-autocomplete="list"
+                aria-controls="slash-command-popover"
+                aria-expanded="false"
                 data-testid="composer-input"
               ></textarea>
               <div class="composer-actions">

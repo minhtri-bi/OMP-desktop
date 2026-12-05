@@ -7,6 +7,7 @@ import type {
   OmpApprovalMode,
   OmpDialogRequest,
   OmpQueueSnapshot,
+  OmpSlashCommand,
   ResolvedPreviewDescriptor,
   SourceFileContent,
   SpreadsheetPreviewData,
@@ -121,6 +122,7 @@ export interface ShellElements {
   chatDialogsEl: HTMLElement;
   queuedMessagesBarEl: HTMLElement;
   standaloneAttachmentsEl: HTMLElement;
+  slashPopoverEl: HTMLElement;
   composerForm: HTMLFormElement;
   composerInput: HTMLTextAreaElement;
   composerSteerBtn: HTMLButtonElement;
@@ -179,6 +181,8 @@ export interface ShellState {
   >;
   queuedMessagesByChatId: Map<string, OmpQueueSnapshot>;
   hostToolsEnabledByChatId: Set<string>;
+  availableCommandsByChatId: Map<string, OmpSlashCommand[]>;
+  loadingCommandsChatIds: Set<string>;
   draftSyncTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -217,6 +221,9 @@ export interface ShellContext {
   renderChatDialogs: () => void;
   renderSessionControls: () => void;
   renderQueuedMessages: () => void;
+  refreshSlashAutocomplete: () => void;
+  prefetchAvailableCommands: (chatId: string, options?: { force?: boolean }) => void;
+  closeSlashAutocomplete: () => void;
   renderActiveChat: () => void;
   createProjectChat: (workspaceId: string) => Promise<void>;
   switchActiveChat: (nextChatId: string) => Promise<void>;
@@ -276,6 +283,8 @@ export function createShellState(): ShellState {
     sessionMetaByChatId: new Map(),
     queuedMessagesByChatId: new Map<string, OmpQueueSnapshot>(),
     hostToolsEnabledByChatId: new Set<string>(),
+    availableCommandsByChatId: new Map<string, OmpSlashCommand[]>(),
+    loadingCommandsChatIds: new Set<string>(),
     draftSyncTimer: null,
   };
 }
@@ -313,6 +322,7 @@ export function queryShellElements(): ShellElements {
     chatDialogsEl: document.getElementById("chat-dialogs")!,
     queuedMessagesBarEl: document.getElementById("queued-messages-bar")!,
     standaloneAttachmentsEl: document.getElementById("standalone-attachments")!,
+    slashPopoverEl: document.getElementById("slash-command-popover")!,
     composerForm: document.getElementById("composer-form") as HTMLFormElement,
     composerInput: document.getElementById("composer-input") as HTMLTextAreaElement,
     composerSteerBtn: document.getElementById("composer-steer-btn") as HTMLButtonElement,

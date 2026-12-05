@@ -56,6 +56,14 @@ import {
   renderChatList,
   renderWorkspaces,
 } from "./views/sidebar";
+import {
+  closeSlashAutocomplete,
+  handleSlashAutocompleteInput,
+  handleSlashAutocompleteKeydown,
+  prefetchAvailableCommands,
+  refreshSlashAutocomplete,
+  wireSlashAutocompleteEvents,
+} from "./views/slash-autocomplete";
 import { SourceEditorController } from "./views/source-editor";
 import { renderTabStrip } from "./views/tab-strip";
 import {
@@ -123,9 +131,16 @@ const ctx: ShellContext = {
   renderChatDialogs: () => renderChatDialogs(ctx),
   renderSessionControls: () => renderSessionControls(ctx),
   renderQueuedMessages: () => renderQueuedMessages(ctx),
+  refreshSlashAutocomplete: () => refreshSlashAutocomplete(ctx),
+  prefetchAvailableCommands: (chatId, options) => prefetchAvailableCommands(ctx, chatId, options),
+  closeSlashAutocomplete: () => closeSlashAutocomplete(ctx),
   renderActiveChat: () => renderActiveChat(ctx),
   createProjectChat: (workspaceId) => createProjectChat(ctx, workspaceId),
-  switchActiveChat: (nextChatId) => switchActiveChat(ctx, nextChatId),
+  switchActiveChat: async (nextChatId) => {
+    closeSlashAutocomplete(ctx);
+    await switchActiveChat(ctx, nextChatId);
+    prefetchAvailableCommands(ctx, nextChatId);
+  },
   syncRightPaneLayout: () => syncRightPaneLayout(ctx),
   setRightPaneOpen: (open) => setRightPaneOpen(ctx, open),
   openWorktreeModal: () => openWorktreeModal(ctx),
@@ -145,7 +160,10 @@ const ctx: ShellContext = {
   activateTab: (tabKey, options) => activateTab(ctx, tabKey, options),
   closeTab: (tabKey) => closeTab(ctx, tabKey),
   syncActiveIsolatedViewBounds: () => syncActiveIsolatedViewBounds(ctx),
-  openQuickSearch: () => openQuickSearch(ctx),
+  openQuickSearch: () => {
+    closeSlashAutocomplete(ctx);
+    return openQuickSearch(ctx);
+  },
   closeQuickSearch: (options) => closeQuickSearch(ctx, options),
   openScopedFolderPopover: (owningBinding, relativeDir) =>
     openScopedFolderPopover(ctx, owningBinding, relativeDir),
@@ -172,6 +190,7 @@ function flushPendingDraftSync(): void {
 
 els.dismissErrorBtn.addEventListener("click", () => ctx.clearError());
 wireSessionControlActions(ctx);
+wireSlashAutocompleteEvents(ctx);
 
 els.quickSearchBtn.addEventListener("click", () => {
   void ctx.openQuickSearch();
@@ -280,6 +299,7 @@ els.attachStandaloneBtn.addEventListener("click", async () => {
 });
 
 els.composerInput.addEventListener("input", () => {
+  handleSlashAutocompleteInput(ctx);
   const chat = getActiveChat(state);
   if (!chat) return;
   const draftValue = els.composerInput.value;
@@ -311,6 +331,9 @@ els.composerInput.addEventListener("keydown", (ev) => {
   if (ev.isComposing || ev.keyCode === 229) {
     return;
   }
+  if (handleSlashAutocompleteKeydown(ctx, ev)) {
+    return;
+  }
   const isPlainEnter =
     !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key === "Enter";
   const isModEnter = (ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key === "Enter";
@@ -333,6 +356,7 @@ els.composerAbortBtn.addEventListener("click", async () => {
 
 els.composerForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  closeSlashAutocomplete(ctx);
   const chat = getActiveChat(state);
   const text = els.composerInput.value.trim();
   if (!chat || !text || state.turnActiveChats.has(chat.chatId)) return;
@@ -456,6 +480,9 @@ async function boot(): Promise<void> {
       updateRuntimeBadgeFromDiscovery(ctx, discovery);
     }
   });
+  if (state.activeChatId) {
+    ctx.prefetchAvailableCommands(state.activeChatId);
+  }
 }
 
 void boot();

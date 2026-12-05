@@ -1,5 +1,6 @@
 import type { ChatMessage, OmpAdapterEvent } from "../../shared/contracts";
 import { extractStreamingUpdateText } from "../../shared/omp-message";
+import { applyAvailableCommandsUpdate } from "../views/slash-autocomplete";
 import type { ShellContext } from "./shell-state";
 
 export function handleIncomingChatMessage(
@@ -31,6 +32,7 @@ export function handleIncomingOmpEvent(
       const prefix = els.runtimeBadgeEl.dataset.runtimeKind === "lgbt" ? "LGBT · " : "";
       els.runtimeBadgeEl.textContent = `${prefix}OMP v${event.metadata.ompVersion} · RPC v2 · always-ask`;
     }
+    ctx.prefetchAvailableCommands(chatId, { force: true });
     if (chatId === state.activeChatId) {
       ctx.renderOnboardingSlot();
     }
@@ -193,6 +195,11 @@ export function handleIncomingOmpEvent(
     if (event.level === "error" && chatId === state.activeChatId) {
       ctx.showError("OMP_NOTIFY", event.message);
     }
+    return;
+  }
+
+  if (event.type === "available_commands_update") {
+    applyAvailableCommandsUpdate(ctx, chatId, event.commands);
     return;
   }
 

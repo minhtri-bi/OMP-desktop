@@ -2685,3 +2685,176 @@ test("Stage 6E: Collapsible right preview pane on demand and multiple independen
     fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   }
 });
+
+test("Stage 6F: Composer / slash-command, skill, and tool autocomplete popover", async () => {
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-6f-"));
+  const userData6f = path.join(stageDir, "user-data");
+  const fixtures6f = path.join(stageDir, "fixtures");
+  fs.mkdirSync(userData6f, { recursive: true });
+  copyDirRecursive(path.resolve(process.cwd(), "tests", "fixtures"), fixtures6f);
+
+  const mockOmpScript = path.join(stageDir, "mock-omp-6f.cjs");
+  fs.writeFileSync(
+    mockOmpScript,
+    `
+const readline = require("node:readline");
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+send({
+  type: "ready",
+  protocolVersion: 1,
+  supportedProtocolVersions: [1, 2],
+  maxFrameBytes: 1048576,
+  maxReassembledFrameBytes: 67108864,
+  supportsBashExcludeFromContext: true,
+});
+const baseCommands = [
+  { name: "clear", description: "Clear runtime context", kind: "command", source: "builtin" },
+  { name: "help", description: "Show available commands", kind: "command", source: "builtin" },
+  { name: "skill:brainstorm", description: "Explore requirements before coding", kind: "skill", source: "skill", argsHint: "<topic>" },
+  { name: "skill:security-audit", description: "Run security audit checklist", kind: "skill", source: "skill" },
+  { name: "workbench", description: "Toggle workbench extension controls", kind: "extension", source: "extension" },
+  { name: "mcp__github__search", description: "Search GitHub repositories via MCP", kind: "mcp", source: "mcp" },
+  { name: "read", description: "Inspect file contents", kind: "tool", source: "tool" },
+];
+let currentCommands = [...baseCommands];
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "negotiate_protocol") {
+    send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
+  } else if (msg.type === "get_available_commands") {
+    send({ id: msg.id, type: "response", command: "get_available_commands", success: true, data: { commands: currentCommands } });
+  } else if (msg.type === "prompt") {
+    send({ id: msg.id, type: "response", command: "prompt", success: true, data: { agentInvoked: true } });
+    send({
+      type: "message_end",
+      message: { role: "assistant", content: [{ type: "text", text: "ECHO_6F:" + msg.message }] },
+    });
+    currentCommands = [
+      ...baseCommands,
+      { name: "skill:live-added", description: "Announced live via available_commands_update", kind: "skill", source: "skill" },
+    ];
+    send({ type: "prompt_result", id: msg.id, agentInvoked: true, status: "completed", sessionSettled: true });
+    setTimeout(() => {
+      send({ type: "available_commands_update", commands: currentCommands });
+    }, 60);
+  }
+});
+rl.on("close", () => process.exit(0));
+`,
+    "utf8",
+  );
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const app6f = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: fixtures6f,
+      OMP_DESKTOP_USER_DATA: userData6f,
+      OMP_DESKTOP_OMP_PATH: process.execPath,
+      OMP_DESKTOP_OMP_ARGS_PREFIX: JSON.stringify([mockOmpScript]),
+    },
+  });
+
+  try {
+    const win = await app6f.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Restored Workspace A Chat");
+
+    const composer = win.getByTestId("composer-input");
+    const popover = win.getByTestId("slash-command-popover");
+
+    // 1. Typing "/" opens the popover showing commands, skills, extensions, and MCP/tools with kind badges
+    await composer.click();
+    await composer.type("/");
+    await expect(popover).toBeVisible();
+    await expect(win.getByTestId("slash-item-clear")).toBeVisible({ timeout: 8_000 });
+    await expect(win.getByTestId("slash-item-clear").locator(".slash-kind-badge")).toHaveText("CMD");
+    await expect(win.getByTestId("slash-item-skill:brainstorm").locator(".slash-kind-badge")).toHaveText("SKILL");
+    await expect(win.getByTestId("slash-item-workbench").locator(".slash-kind-badge")).toHaveText("EXT");
+    await expect(win.getByTestId("slash-item-mcp__github__search").locator(".slash-kind-badge")).toHaveText("MCP");
+    await expect(win.getByTestId("slash-item-read").locator(".slash-kind-badge")).toHaveText("TOOL");
+
+    // Category filter chips: only non-empty categories are shown (Prompts has 0 items -> hidden)
+    await expect(win.getByTestId("slash-filter-all")).toBeVisible();
+    await expect(win.getByTestId("slash-filter-command")).toBeVisible();
+    await expect(win.getByTestId("slash-filter-skill")).toBeVisible();
+    await expect(win.getByTestId("slash-filter-tools-mcp")).toBeVisible();
+    await expect(win.getByTestId("slash-filter-extension")).toBeVisible();
+    await expect(win.getByTestId("slash-filter-prompt")).toHaveCount(0);
+
+    // 2. Clicking category filter chips filters by kind cleanly while keeping focus in composer
+    await win.getByTestId("slash-filter-skill").click();
+    await expect(win.getByTestId("slash-item-skill:brainstorm")).toBeVisible();
+    await expect(win.getByTestId("slash-item-skill:security-audit")).toBeVisible();
+    await expect(win.getByTestId("slash-item-clear")).toHaveCount(0);
+    await expect(win.getByTestId("slash-item-mcp__github__search")).toHaveCount(0);
+
+    await win.getByTestId("slash-filter-tools-mcp").click();
+    await expect(win.getByTestId("slash-item-mcp__github__search")).toBeVisible();
+    await expect(win.getByTestId("slash-item-read")).toBeVisible();
+    await expect(win.getByTestId("slash-item-skill:brainstorm")).toHaveCount(0);
+
+    await win.getByTestId("slash-filter-all").click();
+    await expect(win.getByTestId("slash-item-clear")).toBeVisible();
+    await expect(composer).toBeFocused();
+
+    // 3. Typing "/sk" filters to matching skill items; ArrowDown + Enter inserts without sending yet; 2nd Enter submits
+    await win.keyboard.type("sk");
+    await expect(composer).toHaveValue("/sk");
+    await expect(win.getByTestId("slash-item-skill:brainstorm")).toBeVisible();
+    await expect(win.getByTestId("slash-item-skill:security-audit")).toBeVisible();
+    await expect(win.getByTestId("slash-item-clear")).toHaveCount(0);
+
+    await win.keyboard.press("ArrowDown");
+    await expect(win.getByTestId("slash-item-skill:security-audit")).toHaveClass(/selected/);
+    await win.keyboard.press("Enter");
+
+    await expect(popover).toBeHidden();
+    await expect(composer).toHaveValue("/skill:security-audit ");
+    await expect(win.getByTestId("chat-transcript")).not.toContainText("ECHO_6F:");
+
+    // Second Enter submits cleanly and triggers live available_commands_update
+    await win.keyboard.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(win.getByTestId("chat-transcript")).toContainText("ECHO_6F:/skill:security-audit");
+
+    // 4. Live available_commands_update adds /skill:live-added to autocomplete cache
+    await composer.click();
+    await composer.type("/live");
+    await expect(popover).toBeVisible();
+    await expect(win.getByTestId("slash-item-skill:live-added")).toBeVisible({ timeout: 5_000 });
+    await expect(win.getByTestId("slash-item-skill:live-added").locator(".slash-kind-badge")).toHaveText("SKILL");
+
+    // 5. Typing "/" then pressing Escape closes the popover without clearing "/"
+    await composer.fill("");
+    await composer.type("/");
+    await expect(popover).toBeVisible();
+    await win.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(composer).toHaveValue("/");
+
+    // 6. Mouse click inserts command with trailing space and typing a space closes popover
+    await composer.fill("");
+    await composer.type("/work");
+    await expect(win.getByTestId("slash-item-workbench")).toBeVisible();
+    await win.getByTestId("slash-item-workbench").click();
+    await expect(popover).toBeHidden();
+    await expect(composer).toHaveValue("/workbench ");
+    await expect(composer).toBeFocused();
+
+    await composer.fill("");
+    await composer.type("/cl");
+    await expect(popover).toBeVisible();
+    await composer.type(" now");
+    await expect(popover).toBeHidden();
+  } finally {
+    await app6f.close();
+    fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});
