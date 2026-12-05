@@ -11,6 +11,8 @@ import type {
   SourceFileContent,
   WorkspaceDescriptor,
   WorkspaceSearchResult,
+  WriteSourceFileRequest,
+  WriteSourceFileResult,
 } from "../../shared/contracts";
 import type { MainAppStore } from "../app-store";
 import {
@@ -22,6 +24,7 @@ import {
   resolveMessageFileLink,
 } from "../path-resolver";
 import type { IsolatedPreviewManager } from "../preview-manager";
+import { computeContentHash, writeWorkspaceSourceFile } from "../workspace-file-writer";
 import { searchWorkspaceFiles } from "../workspace-search";
 
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
@@ -291,11 +294,18 @@ export function registerWorkspaceIpcHandlers(deps: {
           lineCount: content.split(/\r?\n/).length,
           truncated,
           mtimeMs: stat.mtimeMs,
+          contentHash: truncated ? undefined : computeContentHash(buf),
         };
       } finally {
         fs.closeSync(fd);
       }
     },
+  );
+
+  ipcMain.handle(
+    "omp-desktop:write-source",
+    (_event, request: WriteSourceFileRequest): WriteSourceFileResult =>
+      writeWorkspaceSourceFile({ store, request }),
   );
 
   ipcMain.handle(

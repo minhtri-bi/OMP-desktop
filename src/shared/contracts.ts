@@ -203,7 +203,42 @@ export interface SourceFileContent {
   lineCount: number;
   truncated: boolean;
   mtimeMs?: number;
+  contentHash?: string;
 }
+
+export interface WriteSourceFileRequest {
+  canonicalPath: string;
+  owningBinding: ChatWorkspaceBinding;
+  content: string;
+  expectedMtimeMs?: number;
+  expectedContentHash?: string;
+  forceOverwrite?: boolean;
+}
+
+export type WriteSourceFileErrorCode =
+  | "CONFLICT"
+  | "OUT_OF_WORKSPACE"
+  | "UNSAFE_PATH_SYNTAX"
+  | "STANDALONE_READ_ONLY"
+  | "FILE_TOO_LARGE"
+  | "MISSING_FILE"
+  | "WRITE_FAILED";
+
+export type WriteSourceFileResult =
+  | {
+      ok: true;
+      canonicalPath: string;
+      mtimeMs: number;
+      contentHash: string;
+      lineCount: number;
+    }
+  | {
+      ok: false;
+      code: WriteSourceFileErrorCode;
+      message: string;
+      diskMtimeMs?: number;
+      diskContentHash?: string;
+    };
 
 export interface FolderEntry {
   name: string;
@@ -297,6 +332,7 @@ export interface DesktopBridgeApi {
   searchWorkspaceFiles(workspaceId: string, query: string, limit?: number): Promise<WorkspaceSearchResult | null>;
   resolveAndOpenLink(request: MessageFileLinkRequest): Promise<PathResolutionResult>;
   readSourceFile(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<SourceFileContent>;
+  writeSourceFile(request: WriteSourceFileRequest): Promise<WriteSourceFileResult>;
   readPdfBytes(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<Uint8Array>;
   openIsolatedView(params: {
     tabKey: string;
