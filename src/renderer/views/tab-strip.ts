@@ -1,0 +1,44 @@
+import type { ShellContext } from "../state/shell-state";
+
+export function renderTabStrip(ctx: ShellContext): void {
+  const { state, els } = ctx;
+  els.tabStripEl.innerHTML = "";
+  for (const tab of state.openTabs) {
+    const item = document.createElement("div");
+    item.className = `tab-item${tab.tabKey === state.activeTabKey ? " active" : ""}`;
+    item.dataset.testid = "preview-tab-item";
+    item.dataset.tabKey = tab.tabKey;
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.role = "tab";
+    btn.className = "tab-btn";
+    btn.setAttribute("aria-selected", String(tab.tabKey === state.activeTabKey));
+    btn.dataset.testid = `preview-tab-${tab.tabKey}`;
+
+    const kindTag = document.createElement("span");
+    kindTag.className = "tab-kind-tag";
+    kindTag.textContent =
+      tab.kind === "html-isolated-browser" ? "html" : tab.kind === "browser" ? "web" : tab.kind;
+
+    const label = document.createElement("span");
+    label.textContent = tab.title;
+    btn.append(kindTag, label);
+    btn.addEventListener("click", async () => {
+      await ctx.activateTab(tab.tabKey);
+    });
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "icon-btn";
+    closeBtn.setAttribute("aria-label", `Close ${tab.title}`);
+    closeBtn.textContent = "×";
+    closeBtn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      await ctx.closeTab(tab.tabKey);
+    });
+
+    item.append(btn, closeBtn);
+    els.tabStripEl.append(item);
+  }
+}
