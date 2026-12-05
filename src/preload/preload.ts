@@ -64,6 +64,11 @@ const bridge: DesktopBridgeApi = {
   attachStandaloneFileDialog: (chatId: string) =>
     ipcRenderer.invoke("omp-desktop:attach-standalone-file", chatId),
   getDiagnostics: () => ipcRenderer.invoke("omp-desktop:get-diagnostics"),
+  discoverOmpCli: () => ipcRenderer.invoke("omp-desktop:discover-omp-cli"),
+  browseOmpExecutable: () => ipcRenderer.invoke("omp-desktop:browse-omp-executable"),
+  saveOmpExecutablePath: (executablePath: string | null) =>
+    ipcRenderer.invoke("omp-desktop:save-omp-executable", executablePath),
+  getRuntimeTelemetry: () => ipcRenderer.invoke("omp-desktop:get-runtime-telemetry"),
   getSessionState: (chatId: string) => ipcRenderer.invoke("omp-desktop:get-session-state", chatId),
   sendPrompt: (chatId: string, text: string) =>
     ipcRenderer.invoke("omp-desktop:send-prompt", chatId, text),

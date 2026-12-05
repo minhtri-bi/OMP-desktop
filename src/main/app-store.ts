@@ -25,6 +25,7 @@ export class MainAppStore {
   readonly chats = new Map<string, ChatThread>();
   activeWorkspaceId: string | null = null;
   activeChatId = "chat-standalone-default";
+  ompExecutablePath: string | null = null;
   readonly diagnostics: RuntimeDiagnostics = {
     ompStatus: "idle",
     ompVersion: null,
@@ -49,6 +50,7 @@ export class MainAppStore {
         activeWorkspaceId: this.activeWorkspaceId,
         chats: Array.from(this.chats.values()),
         activeChatId: this.activeChatId,
+        ompExecutablePath: this.ompExecutablePath,
       });
     } catch (err) {
       this.diagnostics.lastError = err instanceof Error ? err.message : String(err);
@@ -149,6 +151,7 @@ export class MainAppStore {
       }
       this.activeWorkspaceId = persisted.activeWorkspaceId;
       this.activeChatId = persisted.activeChatId;
+      this.ompExecutablePath = persisted.ompExecutablePath ?? null;
       return;
     }
 

@@ -11,6 +11,11 @@ import type {
 import { normalizeBrowserUrlInput } from "../shared/localhost-detector";
 import { canonicalizeExistingPath, normalizeForComparison, resolvePreviewSubresource } from "./path-resolver";
 import {
+  buildIsolatedNavState,
+  detachAndCloseView,
+  resolveIdleHibernationMs,
+} from "./preview-hibernation";
+import {
   mimeTypeForPath,
   PREVIEW_PROTOCOL_SCHEME,
   shouldAllowPreviewNetworkRequest,
@@ -28,7 +33,9 @@ interface ManagedIsolatedView {
   kind: "html-preview" | "browser";
   workspaceToken?: string;
   allowExternalNetwork: boolean;
-  view: WebContentsView;
+  view: WebContentsView | null;
+  hibernated: boolean;
+  lastActiveAt: number;
   currentUrl: string;
   bounds: PreviewBounds;
 }
@@ -58,6 +65,8 @@ export class IsolatedPreviewManager {
   private readonly views = new Map<string, ManagedIsolatedView>();
   private readonly viewMetaByWebContentsId = new Map<number, ManagedIsolatedView>();
   private activeTabKey: string | null = null;
+  private readonly idleHibernationMs: number;
+  private readonly hibernationTimer: ReturnType<typeof setInterval>;
   private readonly onRequestNewBrowserTab: (url: string) => void;
   private readonly onBlockedNavigation: (tabKey: string, url: string, reason: string) => void;
   private readonly onRequestQuickSearch?: () => void;
@@ -90,6 +99,11 @@ export class IsolatedPreviewManager {
     this.installProtocolHandler();
     this.installNetworkGuard(this.previewSession, "html-preview");
     this.installNetworkGuard(this.browserSession, "browser");
+
+    this.idleHibernationMs = resolveIdleHibernationMs(process.env.OMP_DESKTOP_VIEW_IDLE_MS);
+    const sweepMs = Math.min(30_000, Math.max(100, Math.floor(this.idleHibernationMs / 2)));
+    this.hibernationTimer = setInterval(() => this.hibernateIdleViews(), sweepMs);
+    this.hibernationTimer.unref();
   }
 
   private installPermissionDenial(targetSession: Session): void {
@@ -212,24 +226,77 @@ export class IsolatedPreviewManager {
   }
 
   private buildNavState(managed: ManagedIsolatedView): BrowserNavState {
-    const wc = managed.view.webContents;
-    const destroyed = wc.isDestroyed();
-    return {
+    return buildIsolatedNavState({
       tabKey: managed.tabKey,
-      url: destroyed ? managed.currentUrl : wc.getURL() || managed.currentUrl,
-      title: destroyed ? "" : wc.getTitle(),
-      canGoBack: destroyed ? false : wc.navigationHistory.canGoBack(),
-      canGoForward: destroyed ? false : wc.navigationHistory.canGoForward(),
-      isLoading: destroyed ? false : wc.isLoading(),
-      devToolsOpen: destroyed ? false : wc.isDevToolsOpened(),
-      profileLabel:
-        managed.kind === "browser" ? "Isolated: browser-profiles" : "Isolated: preview",
-      profilePath: this.profileDir,
-    };
+      kind: managed.kind,
+      currentUrl: managed.currentUrl,
+      view: managed.view,
+      profileDir: this.profileDir,
+    });
   }
 
   private emitNavState(managed: ManagedIsolatedView): void {
     this.onBrowserNavState?.(this.buildNavState(managed));
+  }
+
+  private attachSandboxedView(managed: ManagedIsolatedView): WebContentsView {
+    // Security invariant: ZERO preload, ZERO desktop IPC bridge, sandbox=true, contextIsolation=true, nodeIntegration=false
+    const targetSession = managed.kind === "html-preview" ? this.previewSession : this.browserSession;
+    const view = new WebContentsView({
+      webPreferences: {
+        session: targetSession,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        allowRunningInsecureContent: false,
+        spellcheck: false,
+      },
+    });
+    managed.view = view;
+    managed.hibernated = false;
+    managed.lastActiveAt = Date.now();
+    this.viewMetaByWebContentsId.set(view.webContents.id, managed);
+
+    view.webContents.on("will-navigate", (event, nextUrl) => {
+      const check = validateNavigationUrl(nextUrl, managed.kind, managed.workspaceToken);
+      if (!check.allowed) {
+        event.preventDefault();
+        this.onBlockedNavigation(managed.tabKey, nextUrl, check.reason ?? "Blocked URI.");
+      }
+    });
+    view.webContents.on("did-navigate", (_event, nextUrl) => {
+      managed.currentUrl = nextUrl;
+      this.emitNavState(managed);
+    });
+    view.webContents.on("did-navigate-in-page", (_event, nextUrl) => {
+      managed.currentUrl = nextUrl;
+      this.emitNavState(managed);
+    });
+    view.webContents.on("did-start-loading", () => this.emitNavState(managed));
+    view.webContents.on("did-stop-loading", () => this.emitNavState(managed));
+    view.webContents.on("page-title-updated", () => this.emitNavState(managed));
+    view.webContents.on("devtools-opened", () => this.emitNavState(managed));
+    view.webContents.on("devtools-closed", () => this.emitNavState(managed));
+    view.webContents.setWindowOpenHandler(({ url }) => {
+      const browserCheck = validateNavigationUrl(url, "browser");
+      if (browserCheck.allowed && managed.kind === "browser") {
+        this.onRequestNewBrowserTab(url);
+      } else {
+        this.onBlockedNavigation(managed.tabKey, url, "Popup window blocked in isolated preview/browser view.");
+      }
+      return { action: "deny" };
+    });
+    // Route Ctrl/Cmd+P and Ctrl/Cmd+K back to the desktop shell without adding any preload or IPC bridge.
+    view.webContents.on("before-input-event", (event, input) => {
+      const key = input.key.toLowerCase();
+      if (input.type === "keyDown" && (input.control || input.meta) && !input.alt && !input.shift && (key === "p" || key === "k")) {
+        event.preventDefault();
+        this.onRequestQuickSearch?.();
+      }
+    });
+    this.hostWindow.contentView.addChildView(view);
+    return view;
   }
 
   async openOrFocusView(params: {
@@ -260,86 +327,23 @@ export class IsolatedPreviewManager {
 
     let managed = this.views.get(params.tabKey);
     if (!managed) {
-      // Security invariant: ZERO preload, ZERO desktop IPC bridge, sandbox=true, contextIsolation=true, nodeIntegration=false
-      const targetSession = params.kind === "html-preview" ? this.previewSession : this.browserSession;
-      const view = new WebContentsView({
-        webPreferences: {
-          session: targetSession,
-          sandbox: true,
-          contextIsolation: true,
-          nodeIntegration: false,
-          webSecurity: true,
-          allowRunningInsecureContent: false,
-          spellcheck: false,
-        },
-      });
-
       managed = {
         tabKey: params.tabKey,
         kind: params.kind,
         workspaceToken: params.workspaceToken,
         allowExternalNetwork: params.kind === "browser" ? true : params.allowExternalNetwork,
-        view,
+        view: null,
+        hibernated: false,
+        lastActiveAt: Date.now(),
         currentUrl: targetUrl,
         bounds: params.bounds,
       };
       this.views.set(params.tabKey, managed);
-      this.viewMetaByWebContentsId.set(view.webContents.id, managed);
+    }
 
-      const currentManaged = managed;
-      view.webContents.on("will-navigate", (event, nextUrl) => {
-        const check = validateNavigationUrl(nextUrl, currentManaged.kind, currentManaged.workspaceToken);
-        if (!check.allowed) {
-          event.preventDefault();
-          this.onBlockedNavigation(currentManaged.tabKey, nextUrl, check.reason ?? "Blocked URI.");
-        }
-      });
-
-      view.webContents.on("did-navigate", (_event, nextUrl) => {
-        currentManaged.currentUrl = nextUrl;
-        this.emitNavState(currentManaged);
-      });
-      view.webContents.on("did-navigate-in-page", (_event, nextUrl) => {
-        currentManaged.currentUrl = nextUrl;
-        this.emitNavState(currentManaged);
-      });
-      view.webContents.on("did-start-loading", () => this.emitNavState(currentManaged));
-      view.webContents.on("did-stop-loading", () => this.emitNavState(currentManaged));
-      view.webContents.on("page-title-updated", () => this.emitNavState(currentManaged));
-      view.webContents.on("devtools-opened", () => this.emitNavState(currentManaged));
-      view.webContents.on("devtools-closed", () => this.emitNavState(currentManaged));
-
-      view.webContents.setWindowOpenHandler(({ url }) => {
-        const browserCheck = validateNavigationUrl(url, "browser");
-        if (browserCheck.allowed && currentManaged.kind === "browser") {
-          this.onRequestNewBrowserTab(url);
-        } else {
-          this.onBlockedNavigation(
-            currentManaged.tabKey,
-            url,
-            "Popup window blocked in isolated preview/browser view.",
-          );
-        }
-        return { action: "deny" };
-      });
-
-      // Route Ctrl/Cmd+P and Ctrl/Cmd+K back to the desktop shell without adding any preload or IPC bridge.
-      view.webContents.on("before-input-event", (event, input) => {
-        const key = input.key.toLowerCase();
-        if (
-          input.type === "keyDown" &&
-          (input.control || input.meta) &&
-          !input.alt &&
-          !input.shift &&
-          (key === "p" || key === "k")
-        ) {
-          event.preventDefault();
-          this.onRequestQuickSearch?.();
-        }
-      });
-
-      this.hostWindow.contentView.addChildView(view);
-      await view.webContents.loadURL(targetUrl);
+    if (!managed.view || managed.view.webContents.isDestroyed()) {
+      const view = this.attachSandboxedView(managed);
+      await view.webContents.loadURL(managed.currentUrl || targetUrl);
     }
 
     managed.bounds = params.bounds;
@@ -359,10 +363,13 @@ export class IsolatedPreviewManager {
   }
 
   private showOnly(tabKey: string | null, bounds?: PreviewBounds): void {
+    const prevActive = this.activeTabKey;
+    const now = Date.now();
     this.activeTabKey = tabKey;
     for (const [key, item] of this.views.entries()) {
-      if (key === tabKey && bounds && bounds.width > 0 && bounds.height > 0) {
+      if (key === tabKey && item.view && bounds && bounds.width > 0 && bounds.height > 0) {
         item.bounds = bounds;
+        item.lastActiveAt = now;
         item.view.setVisible(true);
         item.view.setBounds({
           x: Math.round(bounds.x),
@@ -371,16 +378,44 @@ export class IsolatedPreviewManager {
           height: Math.round(bounds.height),
         });
       } else {
-        item.view.setVisible(false);
+        if (key === prevActive && key !== tabKey) {
+          item.lastActiveAt = now;
+        }
+        item.view?.setVisible(false);
       }
     }
+  }
+
+  hibernateIdleViews(now = Date.now()): number {
+    let hibernatedNow = 0;
+    for (const [key, managed] of this.views.entries()) {
+      if (key === this.activeTabKey || managed.hibernated || !managed.view) continue;
+      if (now - managed.lastActiveAt < this.idleHibernationMs) continue;
+      const view = managed.view;
+      this.viewMetaByWebContentsId.delete(view.webContents.id);
+      managed.view = null;
+      managed.hibernated = true;
+      detachAndCloseView(this.hostWindow, view);
+      hibernatedNow += 1;
+    }
+    return hibernatedNow;
+  }
+
+  getViewMetrics(): { activeIsolatedViews: number; hibernatedIsolatedViews: number; idleHibernationMs: number } {
+    let activeIsolatedViews = 0;
+    let hibernatedIsolatedViews = 0;
+    for (const managed of this.views.values()) {
+      if (managed.hibernated || !managed.view) hibernatedIsolatedViews += 1;
+      else activeIsolatedViews += 1;
+    }
+    return { activeIsolatedViews, hibernatedIsolatedViews, idleHibernationMs: this.idleHibernationMs };
   }
 
   setBounds(tabKey: string, bounds: PreviewBounds): void {
     const managed = this.views.get(tabKey);
     if (!managed) return;
     managed.bounds = bounds;
-    if (this.activeTabKey === tabKey) {
+    if (this.activeTabKey === tabKey && managed.view) {
       if (bounds.width <= 0 || bounds.height <= 0) {
         managed.view.setVisible(false);
       } else {
@@ -395,67 +430,46 @@ export class IsolatedPreviewManager {
     }
   }
 
-  hideAll(): void {
-    this.showOnly(null);
-  }
+  hideAll(): void { this.showOnly(null); }
 
-  async setExternalNetworkPolicy(
-    tabKey: string,
-    allowExternalNetwork: boolean,
-  ): Promise<{ ok: boolean; allowExternalNetwork: boolean }> {
+  async setExternalNetworkPolicy(tabKey: string, allowExternalNetwork: boolean): Promise<{ ok: boolean; allowExternalNetwork: boolean }> {
     const managed = this.views.get(tabKey);
-    if (!managed || managed.kind !== "html-preview") {
-      return { ok: false, allowExternalNetwork: false };
-    }
+    if (!managed || managed.kind !== "html-preview") return { ok: false, allowExternalNetwork: false };
     managed.allowExternalNetwork = allowExternalNetwork;
-    await managed.view.webContents.reload();
+    if (managed.view && !managed.view.webContents.isDestroyed()) {
+      await managed.view.webContents.reload();
+    }
     return { ok: true, allowExternalNetwork: managed.allowExternalNetwork };
   }
 
-  async navigateBrowser(
-    tabKey: string,
-    url: string,
-  ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
+  async navigateBrowser(tabKey: string, url: string): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
     const managed = this.views.get(tabKey);
-    if (!managed || managed.kind !== "browser") {
-      return { ok: false, error: "Browser tab not found." };
-    }
+    if (!managed || managed.kind !== "browser") return { ok: false, error: "Browser tab not found." };
     const normalized = normalizeBrowserUrlInput(url);
     const check = validateNavigationUrl(normalized, "browser");
-    if (!check.allowed) {
-      return { ok: false, error: check.reason ?? "Blocked URL." };
-    }
+    if (!check.allowed) return { ok: false, error: check.reason ?? "Blocked URL." };
     managed.currentUrl = normalized;
-    await managed.view.webContents.loadURL(normalized);
+    const view = managed.view && !managed.view.webContents.isDestroyed() ? managed.view : this.attachSandboxedView(managed);
+    await view.webContents.loadURL(normalized);
     this.emitNavState(managed);
-    return { ok: true, url: managed.view.webContents.getURL() || normalized };
+    return { ok: true, url: view.webContents.getURL() || normalized };
   }
 
-  async controlBrowserView(
-    tabKey: string,
-    action: BrowserControlAction,
-  ): Promise<BrowserActionResult> {
+  async controlBrowserView(tabKey: string, action: BrowserControlAction): Promise<BrowserActionResult> {
     const managed = this.views.get(tabKey);
-    if (!managed || managed.view.webContents.isDestroyed()) {
+    if (!managed || !managed.view || managed.view.webContents.isDestroyed()) {
       return { ok: false, error: "Isolated view tab not found." };
     }
     const wc = managed.view.webContents;
     if (action === "back") {
-      if (managed.kind === "browser" && wc.navigationHistory.canGoBack()) {
-        wc.navigationHistory.goBack();
-      }
+      if (managed.kind === "browser" && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     } else if (action === "forward") {
-      if (managed.kind === "browser" && wc.navigationHistory.canGoForward()) {
-        wc.navigationHistory.goForward();
-      }
+      if (managed.kind === "browser" && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
     } else if (action === "reload") {
       wc.reload();
     } else if (action === "toggle-devtools") {
-      if (wc.isDevToolsOpened()) {
-        wc.closeDevTools();
-      } else {
-        wc.openDevTools({ mode: "detach" });
-      }
+      if (wc.isDevToolsOpened()) wc.closeDevTools();
+      else wc.openDevTools({ mode: "detach" });
     }
     const state = this.buildNavState(managed);
     this.emitNavState(managed);
@@ -465,25 +479,17 @@ export class IsolatedPreviewManager {
   closeView(tabKey: string): void {
     const managed = this.views.get(tabKey);
     if (!managed) return;
-    if (this.activeTabKey === tabKey) {
-      this.activeTabKey = null;
-    }
+    if (this.activeTabKey === tabKey) this.activeTabKey = null;
     this.views.delete(tabKey);
-    this.viewMetaByWebContentsId.delete(managed.view.webContents.id);
-    try {
-      this.hostWindow.contentView.removeChildView(managed.view);
-    } catch {
-      // ignore if window already closing
-    }
-    if (!managed.view.webContents.isDestroyed()) {
-      if (managed.view.webContents.isDevToolsOpened()) {
-        managed.view.webContents.closeDevTools();
-      }
-      managed.view.webContents.close();
+    if (managed.view) {
+      this.viewMetaByWebContentsId.delete(managed.view.webContents.id);
+      detachAndCloseView(this.hostWindow, managed.view);
+      managed.view = null;
     }
   }
 
   disposeAll(): void {
+    clearInterval(this.hibernationTimer);
     for (const key of Array.from(this.views.keys())) {
       this.closeView(key);
     }

@@ -104,6 +104,22 @@ body {
   font-size: 11px;
 }
 
+.status-pill-btn {
+  border: 1px solid var(--border-hairline);
+  cursor: pointer;
+}
+
+.status-pill-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.status-pill-warn {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-ink);
+}
+
 .btn {
   appearance: none;
   border: 1px solid var(--border-hairline);

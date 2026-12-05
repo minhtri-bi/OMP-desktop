@@ -18,9 +18,15 @@
           <h1 class="brand-title">OMP Desktop</h1>
         </div>
         <div class="topbar-meta">
-          <span id="runtime-badge" class="status-pill" data-testid="runtime-badge">
+          <button
+            id="runtime-badge"
+            class="status-pill status-pill-btn"
+            type="button"
+            data-testid="runtime-badge"
+            title="Inspect OMP CLI discovery & runtime telemetry"
+          >
             OMP RPC v2 · always-ask
-          </span>
+          </button>
           <button id="quick-search-btn" class="btn btn-subtle" type="button" data-testid="quick-search-btn">
             Search Files (Ctrl+P)
           </button>
@@ -273,6 +279,15 @@
         aria-modal="true"
         aria-label="Create Git worktree session"
         data-testid="worktree-modal"
+      ></div>
+
+      <div
+        id="omp-setup-modal"
+        class="overlay-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="OMP Runtime Setup and Telemetry"
+        data-testid="omp-setup-modal"
       ></div>
     </div>
 

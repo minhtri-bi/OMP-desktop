@@ -26,6 +26,7 @@ export interface SessionRegistryDeps {
   sendOmpEvent: (chatId: string, event: OmpAdapterEvent) => void;
   broadcastChatMessage: (chatId: string, message: ChatMessage) => void;
   hostTools?: HostToolsController;
+  resolveOmpExecutable?: () => string | null;
 }
 
 export class OmpSessionRegistry {
@@ -88,7 +89,7 @@ export class OmpSessionRegistry {
         }
       }
 
-      const ompBin = process.env.OMP_DESKTOP_OMP_PATH || "omp";
+      const ompBin = process.env.OMP_DESKTOP_OMP_PATH || this.deps.resolveOmpExecutable?.() || "omp";
       let ompArgsPrefix: string[] | undefined;
       if (process.env.OMP_DESKTOP_OMP_ARGS_PREFIX) {
         try {

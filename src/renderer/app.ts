@@ -57,6 +57,11 @@ import {
   restartTerminalTab,
 } from "./views/terminal-pane";
 import { closeWorktreeModal, openWorktreeModal } from "./views/worktree-modal";
+import {
+  closeOmpSetupModal,
+  openOmpSetupModal,
+  updateRuntimeBadgeFromDiscovery,
+} from "./views/omp-setup-modal";
 
 const api = window.ompDesktop;
 const state = createShellState();
@@ -90,6 +95,8 @@ const ctx: ShellContext = {
   switchActiveChat: (nextChatId) => switchActiveChat(ctx, nextChatId),
   openWorktreeModal: () => openWorktreeModal(ctx),
   closeWorktreeModal: (options) => closeWorktreeModal(ctx, options),
+  openOmpSetupModal: () => openOmpSetupModal(ctx),
+  closeOmpSetupModal: (options) => closeOmpSetupModal(ctx, options),
   openFileReference: (params) => openFileReference(ctx, params),
   openBrowserTab: (initialUrl) => openBrowserTab(ctx, initialUrl),
   openTerminalTab: () => openTerminalTab(ctx),
@@ -143,6 +150,10 @@ els.newWorktreeBtn.addEventListener("click", () => {
   void ctx.openWorktreeModal();
 });
 
+els.runtimeBadgeEl?.addEventListener("click", () => {
+  void ctx.openOmpSetupModal();
+});
+
 window.addEventListener("keydown", (ev) => {
   const key = ev.key.toLowerCase();
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && (key === "p" || key === "k")) {
@@ -153,7 +164,8 @@ window.addEventListener("keydown", (ev) => {
   const hasOpenModal =
     !els.quickSearchModalEl.classList.contains("hidden") ||
     !els.scopedFolderModalEl.classList.contains("hidden") ||
-    !els.worktreeModalEl.classList.contains("hidden");
+    !els.worktreeModalEl.classList.contains("hidden") ||
+    !els.ompSetupModalEl.classList.contains("hidden");
   if (ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key === "Tab" && !hasOpenModal && state.openTabs.length > 1) {
     ev.preventDefault();
     const curIdx = state.openTabs.findIndex((t) => t.tabKey === state.activeTabKey);
@@ -398,6 +410,12 @@ async function boot(): Promise<void> {
   ctx.renderActiveChat();
   await ctx.renderFileTree();
   await ctx.renderGitRail();
+
+  void api.discoverOmpCli().then((discovery) => {
+    if (!bootstrap.diagnostics.ompVersion) {
+      updateRuntimeBadgeFromDiscovery(ctx, discovery);
+    }
+  });
 }
 
 void boot();
