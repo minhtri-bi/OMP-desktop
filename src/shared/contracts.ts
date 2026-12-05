@@ -1,3 +1,12 @@
+export * from "./git-contracts";
+import type {
+  TerminalCreateResult,
+  TerminalExitEvent,
+  TerminalOutputEvent,
+  WorkspaceGitDiff,
+  WorkspaceGitStatus,
+} from "./git-contracts";
+
 export type OmpApprovalMode = "always-ask" | "always-ask-cached" | "write" | "yolo";
 
 export type ChatScope =
@@ -30,15 +39,26 @@ export interface OmpReadyMetadata {
   supportsBashExcludeFromContext: boolean;
 }
 
+export interface OmpQueueSnapshot {
+  steering: string[];
+  followUp: string[];
+  liveSteered: number;
+}
+
 export interface OmpSessionSnapshot {
   sessionId: string;
   sessionFile?: string;
   sessionName?: string;
+  model?: { id?: string; name?: string; provider?: string };
+  thinkingLevel?: string;
+  configuredThinkingLevel?: string;
+  approvalMode?: OmpApprovalMode;
   isStreaming: boolean;
   isCompacting: boolean;
   isSettled: boolean;
   messageCount: number;
   queuedMessageCount: number;
+  queuedMessages?: OmpQueueSnapshot;
   hasPendingAsyncWork: boolean;
 }
 
@@ -104,6 +124,8 @@ export type OmpDialogResponse =
 export type OmpAdapterEvent =
   | { type: "ready"; metadata: OmpReadyMetadata }
   | { type: "state"; state: OmpSessionSnapshot }
+  | { type: "queue_update"; queue: OmpQueueSnapshot }
+  | { type: "config_update"; modelLabel?: string; thinkingLevel?: string }
   | { type: "message_update"; payload: unknown }
   | { type: "message_end"; message: unknown }
   | {
@@ -265,89 +287,6 @@ export interface WorkspaceFsChangeEvent {
   changedRelativePaths: string[];
 }
 
-export type GitFileStatusKind = "modified" | "added" | "deleted" | "renamed" | "untracked";
-
-export interface WorkspaceGitChangedFile {
-  relativePath: string;
-  previousPath?: string;
-  status: GitFileStatusKind;
-  statusCode: string;
-  staged: boolean;
-  unstaged: boolean;
-}
-
-export interface WorkspaceGitStatus {
-  workspaceId: string;
-  workspaceDisplayName: string;
-  isGitRepo: boolean;
-  branch: string | null;
-  entries: WorkspaceGitChangedFile[];
-  truncated: boolean;
-}
-
-export interface GitDiffLine {
-  kind: "context" | "add" | "del" | "meta";
-  oldLine: number | null;
-  newLine: number | null;
-  text: string;
-}
-
-export interface GitDiffHunk {
-  header: string;
-  oldStart: number;
-  oldLines: number;
-  newStart: number;
-  newLines: number;
-  lines: GitDiffLine[];
-}
-
-export interface WorkspaceGitDiff {
-  workspaceId: string;
-  workspaceDisplayName: string;
-  relativePath: string;
-  status: GitFileStatusKind | "clean";
-  isBinary: boolean;
-  truncated: boolean;
-  additions: number;
-  deletions: number;
-  hunks: GitDiffHunk[];
-  error?: string;
-}
-
-export type TerminalCreateErrorCode =
-  | "OUT_OF_WORKSPACE"
-  | "STANDALONE_DISABLED"
-  | "SESSION_LIMIT_REACHED"
-  | "JOB_SUPERVISION_FAILED"
-  | "SPAWN_FAILED";
-
-export type TerminalCreateResult =
-  | {
-      ok: true;
-      sessionId: string;
-      workspaceId: string;
-      workspaceDisplayName: string;
-      canonicalCwd: string;
-      shellLabel: string;
-    }
-  | {
-      ok: false;
-      code: TerminalCreateErrorCode;
-      message: string;
-    };
-
-export interface TerminalOutputEvent {
-  sessionId: string;
-  stream: "stdout" | "stderr";
-  data: string;
-}
-
-export interface TerminalExitEvent {
-  sessionId: string;
-  exitCode: number | null;
-  signal: string | null;
-}
-
 export interface WorkspaceDescriptor {
   workspaceId: string;
   workspaceRoot: string;
@@ -411,6 +350,19 @@ export type ClearContextResult =
   | { ok: true; droppedCount: number }
   | { ok: false; code?: string; error: string };
 
+export type SessionStateResult =
+  | {
+      ok: true;
+      running: boolean;
+      approvalMode: OmpApprovalMode;
+      state: OmpSessionSnapshot | null;
+    }
+  | { ok: false; error: string };
+
+export type QueueActionResult =
+  | { ok: true; removed?: boolean; promoted?: boolean }
+  | { ok: false; error: string };
+
 export interface DesktopBridgeApi {
   getBootstrap(): Promise<BootstrapPayload>;
   openFolderDialog(): Promise<OpenFolderResult | null>;
@@ -442,7 +394,12 @@ export interface DesktopBridgeApi {
   closeIsolatedView(tabKey: string): Promise<void>;
   attachStandaloneFileDialog(chatId: string): Promise<string | null>;
   getDiagnostics(): Promise<RuntimeDiagnostics>;
+  getSessionState(chatId: string): Promise<SessionStateResult>;
   sendPrompt(chatId: string, text: string): Promise<{ ok: boolean; agentInvoked?: boolean; error?: string }>;
+  steerPrompt(chatId: string, text: string): Promise<QueueActionResult>;
+  followUpPrompt(chatId: string, text: string): Promise<QueueActionResult>;
+  removeQueuedMessage(chatId: string, message: string, queue: "steering" | "followUp"): Promise<QueueActionResult>;
+  promoteQueuedMessage(chatId: string, message: string): Promise<QueueActionResult>;
   clearContext(chatId: string): Promise<ClearContextResult>;
   abortTurn(chatId: string): Promise<void>;
   respondToDialog(chatId: string, response: OmpDialogResponse): Promise<{ ok: boolean; error?: string }>;

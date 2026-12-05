@@ -168,3 +168,37 @@
   gap: 7px;
   flex-wrap: wrap;
 }
+
+.dialog-form-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dialog-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.dialog-form-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.dialog-form-sanitized {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: #fef3c7;
+  color: #92400e;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.dialog-form-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger-ink);
+  font-weight: 500;
+}

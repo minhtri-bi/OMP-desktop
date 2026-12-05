@@ -1386,3 +1386,212 @@ rl.on("close", () => process.exit(0));
     fs.rmSync(stage2Dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
   }
 });
+
+test("Slice 4B (ACC-13): Session controls bar, queued message steering, /clear button, and safe declarative <form> parser", async () => {
+  const stage4bDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-4b-"));
+  const stage4bUserData = path.join(stage4bDir, "user-data");
+  fs.mkdirSync(stage4bUserData, { recursive: true });
+
+  const mock4bOmp = path.join(stage4bDir, "mock-omp-4b.cjs");
+  fs.writeFileSync(
+    mock4bOmp,
+    `
+const readline = require("node:readline");
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+
+let steering = [];
+let followUp = [];
+let historyCount = 2;
+let isStreaming = false;
+const emitQueue = () => send({ type: "queue_update", steering: [...steering], followUp: [...followUp], liveSteered: 0 });
+
+send({
+  type: "ready",
+  version: "19.4.4",
+  protocolVersion: 1,
+  supportedProtocolVersions: [1, 2],
+  maxFrameBytes: 1048576,
+  maxReassembledFrameBytes: 67108864,
+  supportsBashExcludeFromContext: true,
+});
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "set_ask_dialog") {
+    send({ id: msg.id, type: "response", command: "set_ask_dialog", success: true, data: { enabled: true } });
+  } else if (msg.type === "negotiate_protocol") {
+    send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
+  } else if (msg.type === "get_state") {
+    send({
+      id: msg.id,
+      type: "response",
+      command: "get_state",
+      success: true,
+      data: {
+        sessionId: "sess-4b",
+        model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+        thinkingLevel: "high",
+        isStreaming,
+        isCompacting: false,
+        isSettled: !isStreaming,
+        messageCount: historyCount,
+        queuedMessageCount: steering.length + followUp.length,
+        queuedMessages: { steering: [...steering], followUp: [...followUp], liveSteered: 0 },
+        hasPendingAsyncWork: false,
+      },
+    });
+  } else if (msg.type === "prompt" && msg.message === "trigger-4b-form") {
+    isStreaming = true;
+    send({ id: msg.id, type: "response", command: "prompt", success: true });
+    send({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "Waiting for form..." } });
+    send({
+      type: "extension_ui_request",
+      id: "form-xss-1",
+      method: "form",
+      html: '<form action="javascript:alert(1)" onsubmit="window.__xssSubmit=1"><script>window.__xssForm=1;</script><img src="x" onerror="window.__xssImg=1"><a href="javascript:alert(2)">bad</a><fieldset><legend>Deploy Config</legend><label>Target <input name="target" type="text" value="staging" onfocus="window.__xssAttr=1" required></label><input type="radio" name="mode" value="fast" checked> Fast <input type="radio" name="mode" value="safe"> Safe <input type="checkbox" name="flags" value="dry" checked> Dry <input type="checkbox" name="flags" value="verbose"> Verbose <label>Retries <input name="retries" type="number" value="2"></label></fieldset></form>',
+    });
+  } else if (msg.type === "follow_up") {
+    followUp.push(msg.message);
+    send({ id: msg.id, type: "response", command: "follow_up", success: true });
+    emitQueue();
+  } else if (msg.type === "promote_queued_message") {
+    const idx = followUp.indexOf(msg.message);
+    const promoted = idx !== -1;
+    if (promoted) {
+      followUp.splice(idx, 1);
+      steering.push(msg.message);
+    }
+    send({ id: msg.id, type: "response", command: "promote_queued_message", success: true, data: { promoted } });
+    emitQueue();
+  } else if (msg.type === "steer") {
+    steering.push(msg.message);
+    send({ id: msg.id, type: "response", command: "steer", success: true });
+    emitQueue();
+  } else if (msg.type === "remove_queued_message") {
+    const list = msg.queue === "steering" ? steering : followUp;
+    const idx = list.indexOf(msg.message);
+    const removed = idx !== -1;
+    if (removed) list.splice(idx, 1);
+    send({ id: msg.id, type: "response", command: "remove_queued_message", success: true, data: { removed } });
+    emitQueue();
+  } else if (msg.type === "extension_ui_response" && msg.id === "form-xss-1") {
+    isStreaming = false;
+    const d = msg.data || {};
+    const summary =
+      "Form accepted: target=" +
+      String(d.target) +
+      ", mode=" +
+      String(d.mode) +
+      ", flags=" +
+      (Array.isArray(d.flags) ? d.flags.join("+") : "bad") +
+      ", retries=" +
+      String(typeof d.retries) +
+      ":" +
+      String(d.retries);
+    send({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: summary }] } });
+    send({ type: "prompt_result", agentInvoked: true, status: "completed", sessionSettled: true });
+  } else if (msg.type === "clear_context") {
+    const droppedCount = historyCount;
+    historyCount = 0;
+    send({ id: msg.id, type: "response", command: "clear_context", success: true, data: { droppedCount } });
+  }
+});
+rl.on("close", () => process.exit(0));
+`,
+    "utf8",
+  );
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const app4b = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: fixtureCopyRoot,
+      OMP_DESKTOP_USER_DATA: stage4bUserData,
+      OMP_DESKTOP_OMP_PATH: process.execPath,
+      OMP_DESKTOP_OMP_ARGS_PREFIX: JSON.stringify([mock4bOmp]),
+    },
+  });
+
+  try {
+    const win = await app4b.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+
+    // Open src/hello.ts tab before triggering session controls
+    await win.getByTestId("chat-link-link-source").click();
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+
+    await win.getByTestId("composer-input").fill("trigger-4b-form");
+    await win.getByTestId("composer-send-btn").click();
+
+    // 1. Session status bar reads model/thinking/approval from RPC get_state
+    await expect(win.getByTestId("session-model-pill")).toHaveText("Model: anthropic/claude-sonnet-4-5");
+    await expect(win.getByTestId("session-thinking-pill")).toHaveText("Thinking: high");
+    await expect(win.getByTestId("session-approval-pill")).toHaveText("Approval: always-ask");
+    await expect(win.getByTestId("session-clear-btn")).toBeDisabled();
+
+    // 2. Queued message steering: followUp -> promote -> steer -> remove
+    await win.getByTestId("composer-input").fill("run e2e afterwards");
+    await win.getByTestId("composer-followup-btn").click();
+    await expect(win.getByTestId("queued-followup-item-0")).toContainText("run e2e afterwards");
+
+    await win.getByTestId("queued-followup-promote-0").click();
+    await expect(win.getByTestId("queued-steer-item-0")).toContainText("run e2e afterwards");
+
+    await win.getByTestId("composer-input").fill("extra steer note");
+    await win.getByTestId("composer-steer-btn").click();
+    await expect(win.getByTestId("queued-steer-item-1")).toContainText("extra steer note");
+
+    await win.getByTestId("queued-steer-remove-1").click();
+    await expect(win.getByTestId("queued-steer-item-1")).toHaveCount(0);
+
+    // 3. ACC-13: Untrusted form payload neutralizes XSS vectors while valid controls submit cleanly
+    await expect(win.getByTestId("dialog-card-form-xss-1")).toBeVisible();
+    await expect(win.getByTestId("dialog-form-sanitized-badge")).toBeVisible();
+
+    const xssAudit = await win.evaluate(() => {
+      const w = window as unknown as Record<string, unknown>;
+      const host = document.querySelector('[data-testid="chat-dialogs"]');
+      return {
+        xssForm: w.__xssForm,
+        xssImg: w.__xssImg,
+        xssAttr: w.__xssAttr,
+        xssSubmit: w.__xssSubmit,
+        dangerousEls: host
+          ? host.querySelectorAll('script, img, iframe, svg, [onerror], [onfocus], [onclick], [href^="javascript:"]').length
+          : -1,
+      };
+    });
+    expect(xssAudit.xssForm).toBeUndefined();
+    expect(xssAudit.xssImg).toBeUndefined();
+    expect(xssAudit.xssAttr).toBeUndefined();
+    expect(xssAudit.xssSubmit).toBeUndefined();
+    expect(xssAudit.dangerousEls).toBe(0);
+
+    await win.getByTestId("dialog-form-field-target").fill("prod-eu");
+    await win.getByTestId("dialog-form-radio-mode-1").check();
+    await win.getByTestId("dialog-form-checkbox-flags-1").check();
+    await win.getByTestId("dialog-submit-btn").click();
+
+    await expect(win.getByTestId("chat-transcript")).toContainText(
+      "Form accepted: target=prod-eu, mode=safe, flags=dry+verbose, retries=number:2",
+    );
+    await expect(win.getByTestId("session-clear-btn")).toBeEnabled();
+
+    // 4. /clear button invokes clear_context and preserves workspace binding + open tab
+    await win.getByTestId("session-clear-btn").click();
+    await expect(win.getByTestId("chat-transcript")).toContainText(
+      "Context cleared (dropped 2 runtime message(s)). Workspace binding and open tabs preserved.",
+    );
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-a");
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+  } finally {
+    await app4b.close();
+    fs.rmSync(stage4bDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});

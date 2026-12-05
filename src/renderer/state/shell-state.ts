@@ -3,7 +3,9 @@ import type {
   ChatWorkspaceBinding,
   DesktopBridgeApi,
   LineAnchor,
+  OmpApprovalMode,
   OmpDialogRequest,
+  OmpQueueSnapshot,
   ResolvedPreviewDescriptor,
   SourceFileContent,
   WorkspaceDescriptor,
@@ -69,6 +71,10 @@ export interface ShellElements {
   activeChatTitleEl: HTMLElement;
   activeChatScopeEl: HTMLElement;
   attachStandaloneBtn: HTMLElement;
+  sessionModelPillEl: HTMLElement;
+  sessionThinkingPillEl: HTMLElement;
+  sessionApprovalPillEl: HTMLElement;
+  sessionClearBtn: HTMLButtonElement;
   linkErrorBannerEl: HTMLElement;
   linkErrorCodeEl: HTMLElement;
   linkErrorMessageEl: HTMLElement;
@@ -76,9 +82,12 @@ export interface ShellElements {
   onboardingSlotEl: HTMLElement;
   chatTranscriptEl: HTMLElement;
   chatDialogsEl: HTMLElement;
+  queuedMessagesBarEl: HTMLElement;
   standaloneAttachmentsEl: HTMLElement;
   composerForm: HTMLFormElement;
   composerInput: HTMLTextAreaElement;
+  composerSteerBtn: HTMLButtonElement;
+  composerFollowUpBtn: HTMLButtonElement;
   composerAbortBtn: HTMLButtonElement;
   composerSendBtn: HTMLButtonElement;
   tabStripEl: HTMLElement;
@@ -119,6 +128,11 @@ export interface ShellState {
   pendingOpenUrlByChatId: Map<string, OpenUrlPromptItem>;
   unconfiguredModelChatIds: Set<string>;
   dialogContainerByChatId: Map<string, HTMLElement>;
+  sessionMetaByChatId: Map<
+    string,
+    { modelLabel: string; thinkingLevel: string; approvalMode: OmpApprovalMode }
+  >;
+  queuedMessagesByChatId: Map<string, OmpQueueSnapshot>;
   draftSyncTimer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -155,6 +169,8 @@ export interface ShellContext {
   syncComposerStreamingControls: () => void;
   syncStreamingCardInTranscript: () => void;
   renderChatDialogs: () => void;
+  renderSessionControls: () => void;
+  renderQueuedMessages: () => void;
   renderActiveChat: () => void;
   openFileReference: (params: OpenFileReferenceParams) => Promise<void>;
   openBrowserTab: (initialUrl?: string) => Promise<void>;
@@ -198,6 +214,8 @@ export function createShellState(): ShellState {
     pendingOpenUrlByChatId: new Map<string, OpenUrlPromptItem>(),
     unconfiguredModelChatIds: new Set<string>(),
     dialogContainerByChatId: new Map<string, HTMLElement>(),
+    sessionMetaByChatId: new Map(),
+    queuedMessagesByChatId: new Map<string, OmpQueueSnapshot>(),
     draftSyncTimer: null,
   };
 }
@@ -217,6 +235,10 @@ export function queryShellElements(): ShellElements {
     activeChatTitleEl: document.getElementById("active-chat-title")!,
     activeChatScopeEl: document.getElementById("active-chat-scope")!,
     attachStandaloneBtn: document.getElementById("attach-standalone-btn")!,
+    sessionModelPillEl: document.getElementById("session-model-pill")!,
+    sessionThinkingPillEl: document.getElementById("session-thinking-pill")!,
+    sessionApprovalPillEl: document.getElementById("session-approval-pill")!,
+    sessionClearBtn: document.getElementById("session-clear-btn") as HTMLButtonElement,
     linkErrorBannerEl: document.getElementById("link-error-banner")!,
     linkErrorCodeEl: document.getElementById("link-error-code")!,
     linkErrorMessageEl: document.getElementById("link-error-message")!,
@@ -224,9 +246,12 @@ export function queryShellElements(): ShellElements {
     onboardingSlotEl: document.getElementById("onboarding-slot")!,
     chatTranscriptEl: document.getElementById("chat-transcript")!,
     chatDialogsEl: document.getElementById("chat-dialogs")!,
+    queuedMessagesBarEl: document.getElementById("queued-messages-bar")!,
     standaloneAttachmentsEl: document.getElementById("standalone-attachments")!,
     composerForm: document.getElementById("composer-form") as HTMLFormElement,
     composerInput: document.getElementById("composer-input") as HTMLTextAreaElement,
+    composerSteerBtn: document.getElementById("composer-steer-btn") as HTMLButtonElement,
+    composerFollowUpBtn: document.getElementById("composer-followup-btn") as HTMLButtonElement,
     composerAbortBtn: document.getElementById("composer-abort-btn") as HTMLButtonElement,
     composerSendBtn: document.getElementById("composer-send-btn") as HTMLButtonElement,
     tabStripEl: document.getElementById("tab-strip")!,

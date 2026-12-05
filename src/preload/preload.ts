@@ -54,8 +54,17 @@ const bridge: DesktopBridgeApi = {
   attachStandaloneFileDialog: (chatId: string) =>
     ipcRenderer.invoke("omp-desktop:attach-standalone-file", chatId),
   getDiagnostics: () => ipcRenderer.invoke("omp-desktop:get-diagnostics"),
+  getSessionState: (chatId: string) => ipcRenderer.invoke("omp-desktop:get-session-state", chatId),
   sendPrompt: (chatId: string, text: string) =>
     ipcRenderer.invoke("omp-desktop:send-prompt", chatId, text),
+  steerPrompt: (chatId: string, text: string) =>
+    ipcRenderer.invoke("omp-desktop:steer-prompt", chatId, text),
+  followUpPrompt: (chatId: string, text: string) =>
+    ipcRenderer.invoke("omp-desktop:follow-up-prompt", chatId, text),
+  removeQueuedMessage: (chatId: string, message: string, queue: "steering" | "followUp") =>
+    ipcRenderer.invoke("omp-desktop:remove-queued-message", chatId, message, queue),
+  promoteQueuedMessage: (chatId: string, message: string) =>
+    ipcRenderer.invoke("omp-desktop:promote-queued-message", chatId, message),
   clearContext: (chatId: string) => ipcRenderer.invoke("omp-desktop:clear-context", chatId),
   abortTurn: (chatId: string) => ipcRenderer.invoke("omp-desktop:abort-turn", chatId),
   respondToDialog: (chatId, response) =>
