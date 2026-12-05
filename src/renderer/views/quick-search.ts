@@ -5,6 +5,7 @@ import {
   getActiveWorkspace,
   type ShellContext,
 } from "../state/shell-state";
+import { installModalFocusTrap } from "./a11y-overlay";
 
 let searchSeq = 0;
 let previouslyFocusedEl: HTMLElement | null = null;
@@ -131,14 +132,10 @@ export async function openQuickSearch(ctx: ShellContext): Promise<void> {
     els.quickSearchModalEl.append(card);
     els.quickSearchModalEl.classList.remove("hidden");
 
-    const onEsc = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        void closeQuickSearch(ctx);
-      }
-    };
-    window.addEventListener("keydown", onEsc);
-    keydownCleanup = () => window.removeEventListener("keydown", onEsc);
+    const trapCleanup = installModalFocusTrap(card, () => {
+      void closeQuickSearch(ctx);
+    });
+    keydownCleanup = trapCleanup;
     closeBtn.focus();
     return;
   }
@@ -266,12 +263,10 @@ export async function openQuickSearch(ctx: ShellContext): Promise<void> {
     void runSearch(input.value);
   });
 
+  const trapCleanup = installModalFocusTrap(card, () => {
+    void closeQuickSearch(ctx);
+  });
   const onKeyDown = (ev: KeyboardEvent): void => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      void closeQuickSearch(ctx);
-      return;
-    }
     if (ev.key === "ArrowDown" && entries.length > 0) {
       ev.preventDefault();
       selectedIndex = (selectedIndex + 1) % entries.length;
@@ -293,7 +288,10 @@ export async function openQuickSearch(ctx: ShellContext): Promise<void> {
     }
   };
   window.addEventListener("keydown", onKeyDown);
-  keydownCleanup = () => window.removeEventListener("keydown", onKeyDown);
+  keydownCleanup = () => {
+    trapCleanup();
+    window.removeEventListener("keydown", onKeyDown);
+  };
 
   input.focus();
   await runSearch("");

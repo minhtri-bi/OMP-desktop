@@ -1,6 +1,6 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #16) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #17) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
@@ -19,7 +19,7 @@ flowchart LR
     S25B["Stage 2.5B\nShell Modularization\n(PR #7) ✅"]
     S3["Stage 3\nWorkspace Dev Loop\n(PR #8-#12) ✅"]
     S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees\n(PR #13-#15) ✅"]
-    S5["Stage 5\nVisible Browser Pro &\nNative Host Tools\n(5A ✅, 5B Active) 🔜"]
+    S5["Stage 5\nVisible Browser Pro &\nNative Host Tools\n(5A-5B ✅, 5C Active) 🔜"]
     S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
 
     S0 --> S25A --> S25B --> S3 --> S4 --> S5 --> S6
@@ -45,6 +45,7 @@ flowchart LR
 | **Stage 4 / Slice 4B — Session Controls & Safe Declarative `<form>` Parser** | PR #14 (`ea38c78`) | Upgraded [`omp-adapter.md`](contracts/omp-adapter.md) to v1.2, shipped Model/Thinking/Approval status bar (`get_state`), `/clear` button, queued message steering (`steer`/`follow_up`/`remove`/`promote`), pure zero-`DOMParser`/zero-`innerHTML` allowlisted HTML `<form>` parser (`safe-form-parser.ts`) + declarative renderer (`dialog-form-card.ts`), and `ACC-13` unit + E2E XSS proof (75 unit tests, 8 E2E tests). |
 | **Stage 4 / Slice 4C — Multi-Session & Git Worktree Mission Control** | PR #15 (`ab4b39a`) | Shipped per-chat preview tab isolation (`ACC-12`), live sidebar status badges (`Idle`/`Streaming`/`Approval`), fail-closed `.worktrees/` Git worktree service (`workspace-worktree.ts`) and declarative `+ Worktree` modal (`worktree-modal.ts`), and `ACC-12` unit + Electron E2E coverage (77 unit tests, 9 E2E tests). |
 | **Stage 5 / Slice 5A — Visible Browser Pro** | PR #16 (`d991a3f`) | Shipped Browser Pro navigation toolbar (URL bar with bare `localhost:<port>` normalization, Back/Forward/Reload, isolated profile indicator `Isolated: browser-profiles`, per-tab detached DevTools toggle for browser & isolated HTML tabs), one-click localhost preview detection in terminal output and chat messages (`localhost-detector.ts`), and unit + Electron E2E coverage (80 unit tests, 10 E2E tests). |
+| **Stage 5 / Slice 5B — Opt-in Native Host Tools (`set_host_tools`)** | PR #17 (`d51812b`) | Froze [`docs/contracts/host-tools-bridge.md`](contracts/host-tools-bridge.md) (v1.0), added OMP `v19.4.4` `set_host_tools` / `host_tool_call` / `host_tool_result` RPC bridge, strict per-chat opt-in toggle (`Host Tools: Off`/`On`, fail-closed `HOST_TOOLS_DISABLED`), 2-tool allowlist (`desktop_open_preview` bounded by `resolveMessageFileLink` and per-chat `desktop_list_open_tabs`), and `ACC-15` unit + Electron E2E coverage (83 unit tests, 11 E2E tests). |
 
 ---
 
@@ -87,8 +88,8 @@ flowchart LR
 - **Contract:** [`docs/contracts/host-tools-bridge.md`](contracts/host-tools-bridge.md) *(Frozen v1.0)* (`set_host_tools` allowlist, opt-in per-chat gate, and strict delegation through `resolveMessageFileLink`).
 - **Independent worktree slices:**
   1. **Slice 5A — Visible Browser Pro *(DONE — PR #16 `d991a3f`)*:** Full URL bar, Back/Forward/Reload, isolated profile indicator (`%LOCALAPPDATA%\OMPDesktop\browser-profiles\`), per-tab DevTools, and one-click `localhost:<port>` preview detection.
-  2. **Slice 5B — Opt-in Native Host Tools (`set_host_tools`) *(Active Slice — `work/stage5b-host-tools`)*:** Expose `desktop_open_preview` and `desktop_list_open_tabs` so OMP can navigate the right-hand pane directly while remaining 100% bounded by the Main-process path resolver.
-  3. **Slice 5C — Accessibility & Windows Z-Order Polish:** Complete keyboard navigation, modal/popover focus traps, and verified Windows `WebContentsView` airspace/overlay handling.
+  2. **Slice 5B — Opt-in Native Host Tools (`set_host_tools`) *(DONE — PR #17 `d51812b`)*:** Expose `desktop_open_preview` and `desktop_list_open_tabs` so OMP can navigate the right-hand pane directly while remaining 100% bounded by the Main-process path resolver.
+  3. **Slice 5C — Accessibility & Windows Z-Order Polish *(Active Slice — `work/stage5c-a11y-zorder`)*:** Complete keyboard navigation, modal/popover focus traps, and verified Windows `WebContentsView` airspace/overlay handling.
 - **New acceptance tests:**
   - `ACC-15`: `desktop_open_preview` rejects out-of-workspace/UNC/symlink paths and focuses the expected right-hand tab for valid workspace paths.
   - `ACC-16`: Shell modals, command palette, and breadcrumb popovers remain fully visible and interactive while a `WebContentsView` tab is active on Windows.

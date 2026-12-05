@@ -1,18 +1,34 @@
-import { getActiveWorkspace, type ShellContext } from "../state/shell-state";
+import { getActiveTab, getActiveWorkspace, type ShellContext } from "../state/shell-state";
+import { installModalFocusTrap } from "./a11y-overlay";
+
+let trapCleanup: (() => void) | null = null;
+let previouslyFocusedEl: HTMLElement | null = null;
 
 export async function closeWorktreeModal(
   ctx: ShellContext,
   options?: { restoreIsolatedView?: boolean },
 ): Promise<void> {
+  if (trapCleanup) {
+    trapCleanup();
+    trapCleanup = null;
+  }
   const host = ctx.els.worktreeModalEl;
   if (host.classList.contains("hidden")) {
+    previouslyFocusedEl = null;
     return;
   }
   host.classList.add("hidden");
   host.innerHTML = "";
   if (options?.restoreIsolatedView !== false) {
-    await ctx.syncActiveIsolatedViewBounds();
+    const activeTab = getActiveTab(ctx.state);
+    if (activeTab && (activeTab.kind === "html-isolated-browser" || activeTab.kind === "browser")) {
+      await ctx.activateTab(ctx.state.activeTabKey);
+    } else {
+      await ctx.syncActiveIsolatedViewBounds();
+    }
+    previouslyFocusedEl?.focus();
   }
+  previouslyFocusedEl = null;
 }
 
 export async function openWorktreeModal(ctx: ShellContext): Promise<void> {
@@ -20,9 +36,11 @@ export async function openWorktreeModal(ctx: ShellContext): Promise<void> {
   const ws = getActiveWorkspace(state);
   if (!ws) return;
 
+  previouslyFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   ctx.hideSiblingPopover();
   await ctx.closeQuickSearch({ restoreIsolatedView: false });
   await ctx.closeScopedFolderPopover({ restoreIsolatedView: false });
+  delete els.isolatedViewHostEl.dataset.viewReady;
   await api.hideIsolatedViews();
 
   const host = els.worktreeModalEl;
@@ -169,11 +187,8 @@ export async function openWorktreeModal(ctx: ShellContext): Promise<void> {
       void closeWorktreeModal(ctx);
     }
   };
-  card.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape") {
-      ev.preventDefault();
-      void closeWorktreeModal(ctx);
-    }
+  trapCleanup = installModalFocusTrap(card, () => {
+    void closeWorktreeModal(ctx);
   });
   nameInput.focus();
 }

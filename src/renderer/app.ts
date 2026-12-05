@@ -144,15 +144,28 @@ els.newWorktreeBtn.addEventListener("click", () => {
 });
 
 window.addEventListener("keydown", (ev) => {
-  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "p") {
+  const key = ev.key.toLowerCase();
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && (key === "p" || key === "k")) {
     ev.preventDefault();
     void ctx.openQuickSearch();
     return;
   }
-  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && ev.key.toLowerCase() === "s") {
-    const hasOpenModal =
-      !els.quickSearchModalEl.classList.contains("hidden") ||
-      !els.scopedFolderModalEl.classList.contains("hidden");
+  const hasOpenModal =
+    !els.quickSearchModalEl.classList.contains("hidden") ||
+    !els.scopedFolderModalEl.classList.contains("hidden") ||
+    !els.worktreeModalEl.classList.contains("hidden");
+  if (ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key === "Tab" && !hasOpenModal && state.openTabs.length > 1) {
+    ev.preventDefault();
+    const curIdx = state.openTabs.findIndex((t) => t.tabKey === state.activeTabKey);
+    const delta = ev.shiftKey ? -1 : 1;
+    const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + state.openTabs.length) % state.openTabs.length;
+    const nextTab = state.openTabs[nextIdx];
+    if (nextTab) {
+      void ctx.activateTab(nextTab.tabKey);
+    }
+    return;
+  }
+  if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && key === "s") {
     const active = getActiveTab(state);
     if (!hasOpenModal && active?.kind === "source" && !active.readOnlyReason) {
       ev.preventDefault();
