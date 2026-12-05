@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
+  BlockedNavigationEvent,
+  BrowserControlAction,
+  BrowserNavState,
   ChatMessage,
   ChatWorkspaceBinding,
   CreateWorktreeRequest,
@@ -51,6 +54,8 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:set-isolated-view-network", tabKey, allowExternalNetwork),
   navigateBrowserView: (tabKey: string, url: string) =>
     ipcRenderer.invoke("omp-desktop:navigate-browser-view", tabKey, url),
+  browserControl: (tabKey: string, action: BrowserControlAction) =>
+    ipcRenderer.invoke("omp-desktop:browser-control", tabKey, action),
   hideIsolatedViews: () => ipcRenderer.invoke("omp-desktop:hide-isolated-views"),
   closeIsolatedView: (tabKey: string) =>
     ipcRenderer.invoke("omp-desktop:close-isolated-view", tabKey),
@@ -128,6 +133,33 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.on("omp-desktop:terminal-exit", wrapped);
     return () => {
       ipcRenderer.removeListener("omp-desktop:terminal-exit", wrapped);
+    };
+  },
+  onBrowserNavState: (listener: (state: BrowserNavState) => void) => {
+    const wrapped = (_ev: Electron.IpcRendererEvent, payload: BrowserNavState) => {
+      listener(payload);
+    };
+    ipcRenderer.on("omp-desktop:browser-nav-state", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:browser-nav-state", wrapped);
+    };
+  },
+  onOpenBrowserTab: (listener: (url: string) => void) => {
+    const wrapped = (_ev: Electron.IpcRendererEvent, url: string) => {
+      listener(url);
+    };
+    ipcRenderer.on("omp-desktop:open-browser-tab", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:open-browser-tab", wrapped);
+    };
+  },
+  onBlockedNavigation: (listener: (event: BlockedNavigationEvent) => void) => {
+    const wrapped = (_ev: Electron.IpcRendererEvent, payload: BlockedNavigationEvent) => {
+      listener(payload);
+    };
+    ipcRenderer.on("omp-desktop:blocked-navigation", wrapped);
+    return () => {
+      ipcRenderer.removeListener("omp-desktop:blocked-navigation", wrapped);
     };
   },
 };

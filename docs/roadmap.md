@@ -1,6 +1,6 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #14) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #15) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
@@ -18,8 +18,8 @@ flowchart LR
     S25A["Stage 2.5A\nHarness v2.1 Sensors\n& Devin Gate ✅"]
     S25B["Stage 2.5B\nShell Modularization\n(PR #7) ✅"]
     S3["Stage 3\nWorkspace Dev Loop\n(PR #8-#12) ✅"]
-    S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees\n(4A-4B ✅, 4C Active) 🔜"]
-    S5["Stage 5\nVisible Browser Pro &\nNative Host Tools"]
+    S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees\n(PR #13-#15) ✅"]
+    S5["Stage 5\nVisible Browser Pro &\nNative Host Tools\n(Slice 5A Active) 🔜"]
     S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
 
     S0 --> S25A --> S25B --> S3 --> S4 --> S5 --> S6
@@ -43,6 +43,7 @@ flowchart LR
 | **Stage 3 / Slice 3D — Integrated Windows Terminal** | PR #12 (`a3a28e8`) | Froze [`docs/contracts/terminal-pty.md`](contracts/terminal-pty.md), added zero-native-addon `Win32JobObject`-supervised PowerShell terminal manager (`terminal-manager.ts`, `terminal-ipc.ts`, `terminal-ansi.ts`), declarative ANSI SGR terminal tab (`+ Terminal` disabled in standalone chats), and real Windows Electron `ACC-11` zero-orphan-process proof (70 unit tests, 7 E2E tests). |
 | **Stage 4 / Slice 4A — Pinned OMP `v19.4.4` Upgrade & `clear_context`** | PR #13 (`4bfe045`) | Bumped pinned OMP binary + SHA-256 to `v19.4.4` in CI and [`omp-runtime.md`](decisions/omp-runtime.md), upgraded [`omp-adapter.md`](contracts/omp-adapter.md) to v1.1, verified pre-negotiation `set_ask_dialog`, `No models available.` stderr detection, and `clear_context` RPC + `/clear` slash command (`ACC-14`, 72 unit tests, 7 E2E tests, real `v19.4.4` Windows CI probe). |
 | **Stage 4 / Slice 4B — Session Controls & Safe Declarative `<form>` Parser** | PR #14 (`ea38c78`) | Upgraded [`omp-adapter.md`](contracts/omp-adapter.md) to v1.2, shipped Model/Thinking/Approval status bar (`get_state`), `/clear` button, queued message steering (`steer`/`follow_up`/`remove`/`promote`), pure zero-`DOMParser`/zero-`innerHTML` allowlisted HTML `<form>` parser (`safe-form-parser.ts`) + declarative renderer (`dialog-form-card.ts`), and `ACC-13` unit + E2E XSS proof (75 unit tests, 8 E2E tests). |
+| **Stage 4 / Slice 4C — Multi-Session & Git Worktree Mission Control** | PR #15 (`ab4b39a`) | Shipped per-chat preview tab isolation (`ACC-12`), live sidebar status badges (`Idle`/`Streaming`/`Approval`), fail-closed `.worktrees/` Git worktree service (`workspace-worktree.ts`) and declarative `+ Worktree` modal (`worktree-modal.ts`), and `ACC-12` unit + Electron E2E coverage (77 unit tests, 9 E2E tests). |
 
 ---
 
@@ -65,14 +66,14 @@ flowchart LR
 
 ---
 
-### Stage 4 — OMP `v19.4+` Runtime Upgrade, Safe Form Parser & Worktree Mission Control
+### Stage 4 — OMP `v19.4+` Runtime Upgrade, Safe Form Parser & Worktree Mission Control *(DONE — PR #13–#15)*
 - **Goal:** Track upstream `can1357/oh-my-pi` advances without duplicating agent state, and add first-class parallel worktree session management.
-- **Contracts to update first (`contract-first` + `agent-reach` upstream verification):**
-  - Updated [`docs/decisions/omp-runtime.md`](decisions/omp-runtime.md) and [`docs/contracts/omp-adapter.md`](contracts/omp-adapter.md) (`v1.1`) for pinned OMP `v19.4.4` (verified SHA-256).
+- **Contracts updated (`contract-first` + `agent-reach` upstream verification):**
+  - Updated [`docs/decisions/omp-runtime.md`](decisions/omp-runtime.md) and [`docs/contracts/omp-adapter.md`](contracts/omp-adapter.md) (`v1.2`) for pinned OMP `v19.4.4` (verified SHA-256).
 - **Independent worktree slices:**
   1. **Slice 4A — Pinned OMP `v19.4.4` Upgrade & Startup Ordering *(DONE — PR #13 `4bfe045`)*:** Bumped pinned OMP release + SHA-256 in CI and ADR; verified `set_ask_dialog` immediately after `ready`; added `clear_context` RPC support, `/clear` command, and probe/E2E (`ACC-14`) coverage.
   2. **Slice 4B — Session Controls & Declarative `<form>` Parser *(DONE — PR #14 `ea38c78`)*:** Model/thinking/approval status bar (read via RPC `get_state`), queued message steering (`steer`/`followUp`/`remove`/`promote`), `/clear` button via `clear_context`, and an allowlisted AST/DOM declarative renderer for `extension_ui_request (method: "form")` (zero `innerHTML`, zero `DOMParser`, `ACC-13`).
-  3. **Slice 4C — Multi-Session & Git Worktree Mission Control *(Active Slice — `work/stage4c-mission-control`)*:** Per-chat preview tab isolation (`ACC-12`), live status badges across parallel project chats (`Idle` / `Streaming` / `Approval`), and one-click creation of isolated `.worktrees/` project sessions.
+  3. **Slice 4C — Multi-Session & Git Worktree Mission Control *(DONE — PR #15 `ab4b39a`)*:** Per-chat preview tab isolation (`ACC-12`), live status badges across parallel project chats (`Idle` / `Streaming` / `Approval`), and one-click creation of isolated `.worktrees/` project sessions.
 - **New acceptance tests:**
   - `ACC-12`: Two concurrent project chats in separate workspaces keep streams, approval cards, and preview tabs completely isolated.
   - `ACC-13`: Untrusted `form` dialog payload containing `<script>`, `onerror=`, or `javascript:` is neutralized while valid inputs still submit cleanly.
@@ -84,7 +85,7 @@ flowchart LR
 - **Goal:** Maximize OMP Desktop's signature advantage: a full-featured isolated browser pane and a safe RPC Host Tools bridge allowing OMP to open and focus previews cleanly.
 - **Contract to freeze first:** `docs/contracts/host-tools-bridge.md` (`set_host_tools` allowlist, approval rules, and strict delegation through `resolveMessageFileLink`).
 - **Independent worktree slices:**
-  1. **Slice 5A — Visible Browser Pro:** Full URL bar, Back/Forward/Reload, isolated profile indicator (`%LOCALAPPDATA%\OMPDesktop\browser-profiles\`), per-tab DevTools, and one-click `localhost:<port>` preview detection.
+  1. **Slice 5A — Visible Browser Pro *(Active Slice — `work/stage5a-browser-pro`)*:** Full URL bar, Back/Forward/Reload, isolated profile indicator (`%LOCALAPPDATA%\OMPDesktop\browser-profiles\`), per-tab DevTools, and one-click `localhost:<port>` preview detection.
   2. **Slice 5B — Opt-in Native Host Tools (`set_host_tools`):** Expose `desktop_open_preview` and `desktop_list_open_tabs` so OMP can navigate the right-hand pane directly while remaining 100% bounded by the Main-process path resolver.
   3. **Slice 5C — Accessibility & Windows Z-Order Polish:** Complete keyboard navigation, modal/popover focus traps, and verified Windows `WebContentsView` airspace/overlay handling.
 - **New acceptance tests:**

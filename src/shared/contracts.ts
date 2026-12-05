@@ -1,5 +1,9 @@
 export * from "./git-contracts";
 import type {
+  BlockedNavigationEvent,
+  BrowserActionResult,
+  BrowserControlAction,
+  BrowserNavState,
   CreateWorktreeErrorCode,
   CreateWorktreeRequest,
   TerminalCreateResult,
@@ -403,10 +407,23 @@ export interface DesktopBridgeApi {
     workspaceToken?: string;
     allowExternalNetwork: boolean;
     bounds: PreviewBounds;
-  }): Promise<{ ok: true; url: string; allowExternalNetwork: boolean } | { ok: false; error: string }>;
+  }): Promise<
+    | {
+        ok: true;
+        url: string;
+        allowExternalNetwork: boolean;
+        profileLabel?: string;
+        profilePath?: string;
+        canGoBack?: boolean;
+        canGoForward?: boolean;
+        devToolsOpen?: boolean;
+      }
+    | { ok: false; error: string }
+  >;
   setIsolatedViewBounds(tabKey: string, bounds: PreviewBounds): Promise<void>;
   setIsolatedViewNetworkPolicy(tabKey: string, allowExternalNetwork: boolean): Promise<{ ok: boolean; allowExternalNetwork: boolean }>;
   navigateBrowserView(tabKey: string, url: string): Promise<{ ok: true; url: string } | { ok: false; error: string }>;
+  browserControl(tabKey: string, action: BrowserControlAction): Promise<BrowserActionResult>;
   hideIsolatedViews(): Promise<void>;
   closeIsolatedView(tabKey: string): Promise<void>;
   attachStandaloneFileDialog(chatId: string): Promise<string | null>;
@@ -431,4 +448,7 @@ export interface DesktopBridgeApi {
   onQuickSearchRequested(listener: () => void): () => void;
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
   onTerminalExit(listener: (event: TerminalExitEvent) => void): () => void;
+  onBrowserNavState(listener: (state: BrowserNavState) => void): () => void;
+  onOpenBrowserTab(listener: (url: string) => void): () => void;
+  onBlockedNavigation(listener: (event: BlockedNavigationEvent) => void): () => void;
 }

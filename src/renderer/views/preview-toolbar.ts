@@ -1,4 +1,5 @@
 import type { OpenTab, ShellContext } from "../state/shell-state";
+import { renderBrowserToolbar } from "./browser-toolbar";
 
 export function renderConflictBanner(ctx: ShellContext, tab: OpenTab | undefined): void {
   const banner = ctx.els.sourceConflictBannerEl;
@@ -364,39 +365,25 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
       });
     });
 
-    right.append(netToggleBtn, viewSourceBtn);
+    const devToolsBtn = document.createElement("button");
+    devToolsBtn.type = "button";
+    devToolsBtn.className = tab.browserDevToolsOpen ? "btn btn-primary" : "btn btn-subtle";
+    devToolsBtn.dataset.testid = "html-devtools-btn";
+    devToolsBtn.textContent = tab.browserDevToolsOpen ? "Close DevTools" : "DevTools";
+    devToolsBtn.addEventListener("click", async () => {
+      const res = await api.browserControl(tab.tabKey, "toggle-devtools");
+      if (res.ok) {
+        tab.browserDevToolsOpen = res.state.devToolsOpen;
+        renderToolbar(ctx, tab);
+      }
+    });
+
+    right.append(netToggleBtn, devToolsBtn, viewSourceBtn);
     els.previewToolbarEl.append(left, right);
     return;
   }
 
   if (tab.kind === "browser") {
-    const form = document.createElement("form");
-    form.className = "toolbar-group";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "url-input";
-    input.value = tab.browserUrl ?? "";
-    input.dataset.testid = "browser-url-input";
-    const goBtn = document.createElement("button");
-    goBtn.type = "submit";
-    goBtn.className = "btn btn-subtle";
-    goBtn.textContent = "Go";
-    form.append(input, goBtn);
-
-    form.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      ctx.clearError();
-      const res = await api.navigateBrowserView(tab.tabKey, input.value.trim());
-      if (!res.ok) {
-        ctx.showError("BLOCKED_NAVIGATION", res.error);
-      } else {
-        tab.browserUrl = res.url;
-      }
-    });
-
-    const badge = document.createElement("span");
-    badge.className = "toolbar-label";
-    badge.textContent = "Isolated profile";
-    els.previewToolbarEl.append(form, badge);
+    renderBrowserToolbar(ctx, tab);
   }
 }

@@ -42,6 +42,7 @@ export interface OpenTab {
   terminalExitCode?: number | null;
   terminalHistory?: string[];
   terminalHistoryIdx?: number;
+  terminalLocalhostUrls?: string[];
   draftContent?: string;
   dirty?: boolean;
   saving?: boolean;
@@ -54,6 +55,12 @@ export interface OpenTab {
   pdfTotalPages?: number;
   pdfZoom?: number;
   browserUrl?: string;
+  browserCanGoBack?: boolean;
+  browserCanGoForward?: boolean;
+  browserIsLoading?: boolean;
+  browserDevToolsOpen?: boolean;
+  browserProfileLabel?: string;
+  browserProfilePath?: string;
   allowExternalNetwork?: boolean;
 }
 

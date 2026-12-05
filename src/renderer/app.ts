@@ -9,6 +9,7 @@ import {
 } from "./state/shell-state";
 import { handleWorkspaceFsChanged } from "./state/workspace-events";
 import { hideSiblingPopover, renderBreadcrumbs } from "./views/breadcrumbs";
+import { handleBrowserNavState } from "./views/browser-toolbar";
 import {
   clearError,
   insertReviewCommentIntoComposer,
@@ -341,6 +342,15 @@ async function boot(): Promise<void> {
   });
   api.onTerminalExit((event) => {
     handleTerminalExit(ctx, event);
+  });
+  api.onBrowserNavState((navState) => {
+    handleBrowserNavState(ctx, navState);
+  });
+  api.onOpenBrowserTab((url) => {
+    void ctx.openBrowserTab(url);
+  });
+  api.onBlockedNavigation((ev) => {
+    ctx.showError("BLOCKED_NAVIGATION", `${ev.reason} (${ev.url})`);
   });
 
   const bootstrap = await api.getBootstrap();
