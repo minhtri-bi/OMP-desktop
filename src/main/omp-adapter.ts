@@ -352,19 +352,32 @@ export class OmpRuntimeAdapter {
     });
   }
 
+  private async sendCheckedCommand(
+    command: Record<string, unknown>,
+    label: string,
+  ): Promise<Record<string, unknown>> {
+    const resp = await this.sendCommand(command);
+    if (resp.success !== true) {
+      const code = typeof resp.code === "string" ? resp.code : undefined;
+      const err = new Error(
+        `${label} failed${code ? ` (${code})` : ""}: ${String(resp.error ?? "unknown")}`,
+      ) as Error & { code?: string };
+      if (code) err.code = code;
+      throw err;
+    }
+    return resp;
+  }
+
   async getState(): Promise<OmpSessionSnapshot> {
-    const resp = await this.sendCommand({ type: "get_state" });
-    if (resp.success !== true || !resp.data || typeof resp.data !== "object") {
-      throw new Error(`get_state failed: ${String(resp.error ?? "unknown")}`);
+    const resp = await this.sendCheckedCommand({ type: "get_state" }, "get_state");
+    if (!resp.data || typeof resp.data !== "object") {
+      throw new Error("get_state failed: missing state payload");
     }
     return resp.data as OmpSessionSnapshot;
   }
 
   async openSession(sessionDir: string): Promise<OmpSessionSnapshot> {
-    const resp = await this.sendCommand({ type: "open_session", sessionDir });
-    if (resp.success !== true) {
-      throw new Error(`open_session failed: ${String(resp.error ?? "unknown")}`);
-    }
+    await this.sendCheckedCommand({ type: "open_session", sessionDir }, "open_session");
     return this.getState();
   }
 
@@ -373,20 +386,14 @@ export class OmpRuntimeAdapter {
     nextCursor?: string;
     totalMessages: number;
   }> {
-    const resp = await this.sendCommand({
-      type: "get_messages_page",
-      ...(cursor ? { cursor } : {}),
-      limit,
-    });
-    if (resp.success !== true || !resp.data || typeof resp.data !== "object") {
-      const code = typeof resp.code === "string" ? ` (${resp.code})` : "";
-      throw new Error(`get_messages_page failed${code}: ${String(resp.error ?? "unknown")}`);
+    const resp = await this.sendCheckedCommand(
+      { type: "get_messages_page", ...(cursor ? { cursor } : {}), limit },
+      "get_messages_page",
+    );
+    if (!resp.data || typeof resp.data !== "object") {
+      throw new Error("get_messages_page failed: missing page payload");
     }
-    return resp.data as {
-      messages: unknown[];
-      nextCursor?: string;
-      totalMessages: number;
-    };
+    return resp.data as { messages: unknown[]; nextCursor?: string; totalMessages: number };
   }
 
   async sendPrompt(
@@ -396,25 +403,15 @@ export class OmpRuntimeAdapter {
     this.promptRequestCount += 1;
     this.isStreamingTurn = true;
     try {
-      const resp = await this.sendCommand({
-        type: "prompt",
-        message,
-        ...(streamingBehavior ? { streamingBehavior } : {}),
-      });
-      if (resp.success !== true) {
-        this.isStreamingTurn = false;
-        throw new Error(`prompt failed: ${String(resp.error ?? "unknown")}`);
-      }
-      const data =
-        resp.data && typeof resp.data === "object"
-          ? (resp.data as Record<string, unknown>)
-          : undefined;
+      const resp = await this.sendCheckedCommand(
+        { type: "prompt", message, ...(streamingBehavior ? { streamingBehavior } : {}) },
+        "prompt",
+      );
+      const data = resp.data && typeof resp.data === "object" ? (resp.data as Record<string, unknown>) : undefined;
       // Only explicit `agentInvoked: false` marks immediate local-command completion;
       // regular prompt acknowledgements may omit `data` or `agentInvoked`.
       const agentInvoked = data?.agentInvoked === false ? false : true;
-      if (!agentInvoked) {
-        this.isStreamingTurn = false;
-      }
+      if (!agentInvoked) this.isStreamingTurn = false;
       return { id: String(resp.id ?? ""), agentInvoked };
     } catch (err) {
       this.isStreamingTurn = false;
@@ -422,38 +419,38 @@ export class OmpRuntimeAdapter {
     }
   }
 
+  async steer(message: string): Promise<void> {
+    await this.sendCheckedCommand({ type: "steer", message }, "steer");
+  }
+
+  async followUp(message: string): Promise<void> {
+    await this.sendCheckedCommand({ type: "follow_up", message }, "follow_up");
+  }
+
+  async removeQueuedMessage(message: string, queue: "steering" | "followUp"): Promise<{ removed: boolean }> {
+    const resp = await this.sendCheckedCommand({ type: "remove_queued_message", message, queue }, "remove_queued_message");
+    const data = resp.data && typeof resp.data === "object" ? (resp.data as Record<string, unknown>) : undefined;
+    return { removed: data?.removed === true };
+  }
+
+  async promoteQueuedMessage(message: string): Promise<{ promoted: boolean }> {
+    const resp = await this.sendCheckedCommand({ type: "promote_queued_message", message }, "promote_queued_message");
+    const data = resp.data && typeof resp.data === "object" ? (resp.data as Record<string, unknown>) : undefined;
+    return { promoted: data?.promoted === true };
+  }
+
   async clearContext(): Promise<{ droppedCount: number }> {
-    const resp = await this.sendCommand({ type: "clear_context" });
-    if (resp.success !== true) {
-      const code = typeof resp.code === "string" ? resp.code : undefined;
-      const err = new Error(
-        `clear_context failed${code ? ` (${code})` : ""}: ${String(resp.error ?? "unknown")}`,
-      ) as Error & { code?: string };
-      if (code) err.code = code;
-      throw err;
-    }
+    const resp = await this.sendCheckedCommand({ type: "clear_context" }, "clear_context");
     this.retainedMessages.length = 0;
     const data = resp.data && typeof resp.data === "object" ? (resp.data as Record<string, unknown>) : undefined;
     const droppedCount = typeof data?.droppedCount === "number" && Number.isFinite(data.droppedCount) ? data.droppedCount : 0;
     return { droppedCount };
   }
 
-  async abort(): Promise<void> {
-    const resp = await this.sendCommand({ type: "abort" });
-    if (resp.success !== true) {
-      throw new Error(`abort failed: ${String(resp.error ?? "unknown")}`);
-    }
-  }
-
-  async respondToDialog(response: OmpDialogResponse): Promise<void> {
-    this.writeRawFrame(serializeDialogResponseFrame(response));
-  }
-
+  async abort(): Promise<void> { await this.sendCheckedCommand({ type: "abort" }, "abort"); }
+  async respondToDialog(response: OmpDialogResponse): Promise<void> { this.writeRawFrame(serializeDialogResponseFrame(response)); }
   async dispose(): Promise<void> {
-    if (this.disposePromise) {
-      return this.disposePromise;
-    }
-    this.disposePromise = this.performDispose();
+    if (!this.disposePromise) this.disposePromise = this.performDispose();
     return this.disposePromise;
   }
 

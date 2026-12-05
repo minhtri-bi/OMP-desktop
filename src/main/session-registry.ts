@@ -6,7 +6,10 @@ import type {
   ClearContextResult,
   OmpAdapterEvent,
   OmpDialogResponse,
+  OmpSessionSnapshot,
+  QueueActionResult,
   RuntimeDiagnostics,
+  SessionStateResult,
 } from "../shared/contracts";
 import { parseReplyLinks } from "../shared/link-parser";
 import { extractAssistantText, extractStreamingUpdateText } from "../shared/omp-message";
@@ -210,7 +213,7 @@ export class OmpSessionRegistry {
           approvalMode: "always-ask",
           sessionDir,
           resumeSession: true,
-          supportsFormDialog: false,
+          supportsFormDialog: true,
           supportsAskDialog: true,
           requireProtocolV2: true,
           shutdownTimeoutMs: 5_000,
@@ -219,6 +222,7 @@ export class OmpSessionRegistry {
           throw new Error("OMP runtime exited before startup completed.");
         }
         this.adaptersByChatId.set(chatId, adapter);
+        this.syncStateSnapshot(chatId, adapter);
         return adapter;
       } finally {
         if (this.startingAdapterInstancesByChatId.get(chatId) === adapter) {
@@ -324,32 +328,18 @@ export class OmpSessionRegistry {
   async clearContext(chatId: string): Promise<ClearContextResult> {
     const { store } = this.deps;
     const chat = store.chats.get(chatId);
-    if (!chat) {
-      return { ok: false, error: "Unknown chat thread." };
-    }
+    if (!chat) return { ok: false, error: "Unknown chat thread." };
     if (this.activePromptByChatId.has(chatId) || this.startingAdaptersByChatId.has(chatId)) {
-      return {
-        ok: false,
-        code: "session_busy",
-        error: "Cannot clear context while a turn or runtime startup is in progress.",
-      };
+      return { ok: false, code: "session_busy", error: "Cannot clear context while a turn or runtime startup is in progress." };
     }
     let droppedCount = 0;
     const readyAdapter = this.adaptersByChatId.get(chatId);
     if (readyAdapter && readyAdapter.isRunning()) {
       try {
-        const res = await readyAdapter.clearContext();
-        droppedCount = res.droppedCount;
+        droppedCount = (await readyAdapter.clearContext()).droppedCount;
       } catch (err) {
-        const errCode =
-          err && typeof err === "object" && "code" in err && typeof err.code === "string"
-            ? err.code
-            : undefined;
-        return {
-          ok: false,
-          ...(errCode ? { code: errCode } : {}),
-          error: err instanceof Error ? err.message : String(err),
-        };
+        const errCode = err && typeof err === "object" && "code" in err && typeof err.code === "string" ? err.code : undefined;
+        return { ok: false, ...(errCode ? { code: errCode } : {}), error: err instanceof Error ? err.message : String(err) };
       }
     }
     const notice = store.appendAndPersistChatMessage(chatId, {
@@ -358,9 +348,7 @@ export class OmpSessionRegistry {
       text: `Context cleared (dropped ${droppedCount} runtime message(s)). Workspace binding and open tabs preserved.`,
       isRestoredMessage: false,
     });
-    if (notice) {
-      this.deps.broadcastChatMessage(chatId, notice);
-    }
+    if (notice) this.deps.broadcastChatMessage(chatId, notice);
     return { ok: true, droppedCount };
   }
 
@@ -432,13 +420,74 @@ export class OmpSessionRegistry {
     }
   }
 
+  private async readStateBounded(adapter: OmpRuntimeAdapter): Promise<OmpSessionSnapshot | null> {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const snap = await Promise.race<OmpSessionSnapshot | null>([
+        adapter.getState(),
+        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 2_500); }),
+      ]);
+      return snap ? { ...snap, approvalMode: snap.approvalMode ?? "always-ask" } : null;
+    } catch { return null; } finally { if (timer) clearTimeout(timer); }
+  }
+
+  private syncStateSnapshot(chatId: string, adapter: OmpRuntimeAdapter): void {
+    void this.readStateBounded(adapter).then((state) => {
+      if (state && this.adaptersByChatId.get(chatId) === adapter) {
+        this.deps.sendOmpEvent(chatId, { type: "state", state });
+      }
+    });
+  }
+
+  async getSessionState(chatId: string): Promise<SessionStateResult> {
+    if (!this.deps.store.chats.has(chatId)) return { ok: false, error: "Unknown chat thread." };
+    const adapter = this.adaptersByChatId.get(chatId);
+    if (!adapter || !adapter.isRunning()) {
+      return { ok: true, running: false, approvalMode: "always-ask", state: null };
+    }
+    const state = await this.readStateBounded(adapter);
+    return { ok: true, running: true, approvalMode: state?.approvalMode ?? "always-ask", state };
+  }
+
+  private async runQueueAction(
+    chatId: string,
+    exec: (adapter: OmpRuntimeAdapter) => Promise<{ removed?: boolean; promoted?: boolean } | void>,
+  ): Promise<QueueActionResult> {
+    const adapter = this.adaptersByChatId.get(chatId);
+    if (!adapter || !adapter.isRunning()) return { ok: false, error: "OMP runtime is not active for this chat." };
+    try {
+      const res = await exec(adapter);
+      this.syncStateSnapshot(chatId, adapter);
+      return { ok: true, ...(res ?? {}) };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async steerPrompt(chatId: string, text: string): Promise<QueueActionResult> {
+    const trimmed = text.trim();
+    return trimmed ? this.runQueueAction(chatId, (a) => a.steer(trimmed)) : { ok: false, error: "Steer text cannot be empty." };
+  }
+
+  async followUpPrompt(chatId: string, text: string): Promise<QueueActionResult> {
+    const trimmed = text.trim();
+    return trimmed ? this.runQueueAction(chatId, (a) => a.followUp(trimmed)) : { ok: false, error: "Follow-up text cannot be empty." };
+  }
+
+  async removeQueuedMessage(chatId: string, message: string, queue: "steering" | "followUp"): Promise<QueueActionResult> {
+    return queue === "steering" || queue === "followUp"
+      ? this.runQueueAction(chatId, (a) => a.removeQueuedMessage(message, queue))
+      : { ok: false, error: "Invalid queue target." };
+  }
+
+  async promoteQueuedMessage(chatId: string, message: string): Promise<QueueActionResult> {
+    return this.runQueueAction(chatId, (a) => a.promoteQueuedMessage(message));
+  }
+
   async disposeAll(): Promise<void> {
-    const activeAdapters = Array.from(
-      new Set<OmpRuntimeAdapter>([
-        ...this.adaptersByChatId.values(),
-        ...this.startingAdapterInstancesByChatId.values(),
-      ]),
-    );
+    const activeAdapters = Array.from(new Set<OmpRuntimeAdapter>([
+      ...this.adaptersByChatId.values(), ...this.startingAdapterInstancesByChatId.values(),
+    ]));
     this.adaptersByChatId.clear();
     this.startingAdapterInstancesByChatId.clear();
     await Promise.allSettled(activeAdapters.map((adapter) => adapter.dispose()));

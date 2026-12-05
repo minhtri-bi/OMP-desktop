@@ -38,6 +38,11 @@ import {
   closeScopedFolderPopover,
   openScopedFolderPopover,
 } from "./views/scoped-folder-popover";
+import {
+  renderQueuedMessages,
+  renderSessionControls,
+  wireSessionControlActions,
+} from "./views/session-controls";
 import { renderChatList, renderWorkspaces } from "./views/sidebar";
 import { SourceEditorController } from "./views/source-editor";
 import { renderTabStrip } from "./views/tab-strip";
@@ -76,6 +81,8 @@ const ctx: ShellContext = {
   syncComposerStreamingControls: () => syncComposerStreamingControls(ctx),
   syncStreamingCardInTranscript: () => syncStreamingCardInTranscript(ctx),
   renderChatDialogs: () => renderChatDialogs(ctx),
+  renderSessionControls: () => renderSessionControls(ctx),
+  renderQueuedMessages: () => renderQueuedMessages(ctx),
   renderActiveChat: () => renderActiveChat(ctx),
   openFileReference: (params) => openFileReference(ctx, params),
   openBrowserTab: (initialUrl) => openBrowserTab(ctx, initialUrl),
@@ -116,6 +123,7 @@ function flushPendingDraftSync(): void {
 }
 
 els.dismissErrorBtn.addEventListener("click", () => ctx.clearError());
+wireSessionControlActions(ctx);
 
 els.quickSearchBtn.addEventListener("click", () => {
   void ctx.openQuickSearch();

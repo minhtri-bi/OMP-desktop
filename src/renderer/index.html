@@ -104,6 +104,23 @@
             </button>
           </div>
 
+          <div id="session-controls-bar" class="session-controls-bar" data-testid="session-controls-bar">
+            <div class="session-pills">
+              <span id="session-model-pill" class="session-pill" data-testid="session-model-pill">Model: (idle)</span>
+              <span id="session-thinking-pill" class="session-pill" data-testid="session-thinking-pill">Thinking: default</span>
+              <span id="session-approval-pill" class="session-pill" data-testid="session-approval-pill">Approval: always-ask</span>
+            </div>
+            <button
+              id="session-clear-btn"
+              class="btn-inline"
+              type="button"
+              data-testid="session-clear-btn"
+              title="Clear runtime context (/clear) while keeping workspace binding and open tabs"
+            >
+              /clear
+            </button>
+          </div>
+
           <div id="link-error-banner" class="error-banner hidden" role="alert" data-testid="link-error-banner">
             <div class="error-banner-body">
               <strong id="link-error-code" data-testid="link-error-code"></strong>
@@ -120,6 +137,8 @@
 
           <div id="chat-dialogs" class="chat-dialogs hidden" data-testid="chat-dialogs"></div>
 
+          <div id="queued-messages-bar" class="queued-messages-bar hidden" data-testid="queued-messages-bar"></div>
+
           <form id="composer-form" class="composer" data-testid="composer-form">
             <div id="standalone-attachments" class="attachment-strip hidden" data-testid="standalone-attachments"></div>
             <div class="composer-row">
@@ -131,6 +150,24 @@
                 data-testid="composer-input"
               ></textarea>
               <div class="composer-actions">
+                <button
+                  id="composer-steer-btn"
+                  class="btn btn-subtle hidden"
+                  type="button"
+                  data-testid="composer-steer-btn"
+                  title="Send immediate steering message to running turn"
+                >
+                  Steer
+                </button>
+                <button
+                  id="composer-followup-btn"
+                  class="btn btn-subtle hidden"
+                  type="button"
+                  data-testid="composer-followup-btn"
+                  title="Queue follow-up message after current turn"
+                >
+                  Queue
+                </button>
                 <button
                   id="composer-abort-btn"
                   class="btn btn-danger hidden"

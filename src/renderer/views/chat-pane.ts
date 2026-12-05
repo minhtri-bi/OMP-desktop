@@ -36,10 +36,16 @@ export function syncComposerStreamingControls(ctx: ShellContext): void {
   const isTurnActive = state.turnActiveChats.has(state.activeChatId);
   if (isTurnActive) {
     els.composerAbortBtn.classList.remove("hidden");
+    els.composerSteerBtn.classList.remove("hidden");
+    els.composerFollowUpBtn.classList.remove("hidden");
     els.composerSendBtn.disabled = true;
+    els.sessionClearBtn.disabled = true;
   } else {
     els.composerAbortBtn.classList.add("hidden");
+    els.composerSteerBtn.classList.add("hidden");
+    els.composerFollowUpBtn.classList.add("hidden");
     els.composerSendBtn.disabled = false;
+    els.sessionClearBtn.disabled = false;
   }
 }
 
@@ -246,6 +252,8 @@ export function renderActiveChat(ctx: ShellContext): void {
 
   els.composerInput.value = chat.composerDraft;
   renderOnboardingSlot(ctx);
+  ctx.renderSessionControls();
+  ctx.renderQueuedMessages();
   syncComposerStreamingControls(ctx);
   renderChatDialogs(ctx);
 

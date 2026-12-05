@@ -1,6 +1,6 @@
 # Contract: OMP Runtime Adapter (`omp-adapter`)
 
-- **Status**: Accepted v1.1 (updated for Stage 4A OMP `v19.4.4` runtime upgrade)
+- **Status**: Accepted v1.2 (updated for Stage 4B session controls & declarative form dialogs)
 - **Decision basis**: [`docs/decisions/omp-runtime.md`](../decisions/omp-runtime.md)
 - **Target OMP version**: `v19.4.4` (`--mode rpc-ui`, Protocol v2)
 
@@ -42,15 +42,26 @@ export interface OmpReadyMetadata {
   supportsBashExcludeFromContext: boolean;
 }
 
+export interface OmpQueueSnapshot {
+  steering: string[];
+  followUp: string[];
+  liveSteered: number;
+}
+
 export interface OmpSessionSnapshot {
   sessionId: string;
   sessionFile?: string;
   sessionName?: string;
+  model?: { id?: string; name?: string; provider?: string };
+  thinkingLevel?: string;
+  configuredThinkingLevel?: string;
+  approvalMode?: OmpApprovalMode;
   isStreaming: boolean;
   isCompacting: boolean;
   isSettled: boolean;
   messageCount: number;
   queuedMessageCount: number;
+  queuedMessages?: OmpQueueSnapshot;
   hasPendingAsyncWork: boolean;
 }
 
@@ -113,6 +124,8 @@ export type OmpDialogResponse =
 export type OmpAdapterEvent =
   | { type: "ready"; metadata: OmpReadyMetadata }
   | { type: "state"; state: OmpSessionSnapshot }
+  | { type: "queue_update"; queue: OmpQueueSnapshot }
+  | { type: "config_update"; modelLabel?: string; thinkingLevel?: string }
   | { type: "message_update"; payload: unknown }
   | { type: "message_end"; message: unknown }
   | { type: "prompt_result"; id?: string; agentInvoked: boolean; status: "completed" | "aborted" | "error"; error?: string; sessionSettled: boolean }
@@ -134,6 +147,10 @@ export interface OmpAdapter {
     totalMessages: number;
   }>;
   sendPrompt(message: string, streamingBehavior?: "steer" | "followUp"): Promise<{ id: string }>;
+  steer(message: string): Promise<void>;
+  followUp(message: string): Promise<void>;
+  removeQueuedMessage(message: string, queue: "steering" | "followUp"): Promise<{ removed: boolean }>;
+  promoteQueuedMessage(message: string): Promise<{ promoted: boolean }>;
   clearContext(): Promise<{ droppedCount: number }>;
   isAskDialogEnabled(): boolean;
   abort(): Promise<void>;
@@ -149,7 +166,7 @@ export interface OmpAdapter {
 2. **Protocol v2 chunk validation**: Validate sequential `chunkId`, `index` (`0..count-1`), `count`, `byteLength <= maxReassembledFrameBytes`, reject interleaved chunks, decode strict UTF-8, and parse one JSON object.
 3. **Transcript retention**: Keep streamed `message_end` objects in adapter/store state; never assume `agent_end.messages` contains the entire turn history.
 4. **Pagination errors**: Surface `session_busy` and `stale_cursor` error codes explicitly so the UI retries cleanly instead of merging mismatched pages.
-5. **Unhandled `form` requests**: If the UI does not yet have a safe declarative `<form>` parser/renderer, immediately respond `{ id, kind: "cancel" }` so `ask` calls in plan mode cannot hang indefinitely.
+5. **Safe declarative `form` requests (`ACC-13`)**: When `supportsFormDialog: true`, parse `rawHtmlForm` through the pure allowlisted AST parser (`src/shared/safe-form-parser.ts` — zero `DOMParser`, zero `innerHTML`) and render controls declaratively via `src/renderer/dialog-form-card.ts`. Strip all active tags (`<script>`, `<iframe>`, `<svg>`, `<style>`, etc.), `on*` event attributes, and `javascript:`/`vbscript:`/`data:text/html` schemes. If `supportsFormDialog` is false, immediately respond `{ id, kind: "cancel" }` so `ask` calls in plan mode cannot hang indefinitely.
 6. **Shutdown & Windows Job Object**:
    - Every spawned `omp.exe` handle MUST be assigned to a Windows Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
    - `dispose()` MUST close `stdin`, continue draining `stdout` to EOF until exit or `shutdownTimeoutMs`, and terminate the Job Object if still alive.

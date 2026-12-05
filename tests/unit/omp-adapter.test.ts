@@ -1236,4 +1236,117 @@ rl.on("close", () => process.exit(0));
       await removeDirWithRetry(tmp);
     }
   });
+
+  it("bridges steer/followUp/remove/promote queue RPCs, queue_update/config_update events, and supportsFormDialog opt-in", async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "omp-adapter-queue-form-"));
+    try {
+      const script = writeMockOmpScript(
+        tmp,
+        "fake-omp-queue-form",
+        `
+const readline = require("node:readline");
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+
+let steering = [];
+let followUp = [];
+const emitQueue = () => send({ type: "queue_update", steering: [...steering], followUp: [...followUp], liveSteered: 0 });
+
+send({
+  type: "ready",
+  version: "19.4.4",
+  protocolVersion: 1,
+  supportedProtocolVersions: [1, 2],
+  maxFrameBytes: 1048576,
+  maxReassembledFrameBytes: 67108864,
+  supportsBashExcludeFromContext: true,
+});
+
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "negotiate_protocol") {
+    send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
+    send({ type: "config_update", model: { provider: "anthropic", id: "claude-sonnet-4-5" }, thinkingLevel: "high" });
+    send({ type: "extension_ui_request", id: "form-live-1", method: "form", html: "<form><input name='env' value='prod'></form>" });
+  } else if (msg.type === "follow_up") {
+    followUp.push(msg.message);
+    emitQueue();
+    send({ id: msg.id, type: "response", command: "follow_up", success: true });
+  } else if (msg.type === "promote_queued_message") {
+    const idx = followUp.indexOf(msg.message);
+    const promoted = idx !== -1;
+    if (promoted) {
+      followUp.splice(idx, 1);
+      steering.push(msg.message);
+    }
+    emitQueue();
+    send({ id: msg.id, type: "response", command: "promote_queued_message", success: true, data: { promoted } });
+  } else if (msg.type === "steer") {
+    steering.push(msg.message);
+    emitQueue();
+    send({ id: msg.id, type: "response", command: "steer", success: true });
+  } else if (msg.type === "remove_queued_message") {
+    const target = msg.queue === "steering" ? steering : followUp;
+    const idx = target.indexOf(msg.message);
+    const removed = idx !== -1;
+    if (removed) target.splice(idx, 1);
+    emitQueue();
+    send({ id: msg.id, type: "response", command: "remove_queued_message", success: true, data: { removed } });
+  }
+});
+rl.on("close", () => process.exit(0));
+        `,
+      );
+
+      const adapter = new OmpRuntimeAdapter();
+      const events: OmpAdapterEvent[] = [];
+      adapter.onEvent((ev) => events.push(ev));
+
+      try {
+        await adapter.start({
+          ompExecutablePath: process.execPath,
+          ompArgsPrefix: [script],
+          scope: { kind: "standalone", standaloneCwd: path.join(tmp, "standalone") },
+          approvalMode: "always-ask",
+          supportsFormDialog: true,
+          requireProtocolV2: true,
+          shutdownTimeoutMs: 2_000,
+        });
+
+        await adapter.followUp("check logs later");
+        const promoted = await adapter.promoteQueuedMessage("check logs later");
+        expect(promoted).toEqual({ promoted: true });
+
+        await adapter.steer("focus on tests");
+        const removed = await adapter.removeQueuedMessage("focus on tests", "steering");
+        expect(removed).toEqual({ removed: true });
+
+        expect(
+          events.some(
+            (e) =>
+              e.type === "config_update" &&
+              e.modelLabel === "anthropic/claude-sonnet-4-5" &&
+              e.thinkingLevel === "high",
+          ),
+        ).toBe(true);
+        expect(
+          events.some((e) => e.type === "dialog_request" && e.request.method === "form" && e.request.id === "form-live-1"),
+        ).toBe(true);
+        const queueEvents = events.filter((e) => e.type === "queue_update");
+        expect(queueEvents.length).toBeGreaterThanOrEqual(4);
+        const lastQueue = queueEvents[queueEvents.length - 1];
+        if (lastQueue?.type === "queue_update") {
+          expect(lastQueue.queue).toEqual({
+            steering: ["check logs later"],
+            followUp: [],
+            liveSteered: 0,
+          });
+        }
+      } finally {
+        await adapter.dispose();
+      }
+    } finally {
+      await removeDirWithRetry(tmp);
+    }
+  });
 });

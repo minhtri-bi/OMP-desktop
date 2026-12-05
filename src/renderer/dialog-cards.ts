@@ -1,5 +1,6 @@
 import type { OmpDialogRequest, OmpDialogResponse } from "../shared/contracts";
 import { populateAskDialogCard } from "./dialog-ask-card";
+import { populateFormDialogCard } from "./dialog-form-card";
 
 export { buildAskQuestionAnswer } from "./dialog-ask-card";
 
@@ -183,7 +184,7 @@ export function buildOmpDialogCard(
     request.method === "ask"
       ? "OMP needs your input before continuing"
       : request.method === "form"
-        ? "Unsupported form dialog"
+        ? "Interactive Form"
         : request.title;
 
   header.append(badge, title);
@@ -423,6 +424,17 @@ export function buildOmpDialogCard(
 
   if (request.method === "ask") {
     populateAskDialogCard({
+      card,
+      request,
+      scopeKey,
+      controlsToDisable,
+      dispatchResponse,
+    });
+    return card;
+  }
+
+  if (request.method === "form") {
+    populateFormDialogCard({
       card,
       request,
       scopeKey,

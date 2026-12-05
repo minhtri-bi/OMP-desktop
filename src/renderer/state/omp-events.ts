@@ -37,6 +37,22 @@ export function handleIncomingOmpEvent(
   }
 
   if (event.type === "state") {
+    const prevMeta = state.sessionMetaByChatId.get(chatId);
+    const m = event.state.model;
+    const modelLabel =
+      m?.provider && m?.id
+        ? `${m.provider}/${m.id}`
+        : m?.id || m?.name || prevMeta?.modelLabel || "(idle)";
+    const thinkingLevel =
+      event.state.thinkingLevel ??
+      event.state.configuredThinkingLevel ??
+      prevMeta?.thinkingLevel ??
+      "default";
+    const approvalMode = event.state.approvalMode ?? prevMeta?.approvalMode ?? "always-ask";
+    state.sessionMetaByChatId.set(chatId, { modelLabel, thinkingLevel, approvalMode });
+    if (event.state.queuedMessages) {
+      state.queuedMessagesByChatId.set(chatId, event.state.queuedMessages);
+    }
     if (event.state.isStreaming) {
       state.turnActiveChats.add(chatId);
     } else if (event.state.isSettled) {
@@ -44,8 +60,31 @@ export function handleIncomingOmpEvent(
       state.streamingTextByChatId.delete(chatId);
     }
     if (chatId === state.activeChatId) {
+      ctx.renderSessionControls();
+      ctx.renderQueuedMessages();
       ctx.syncStreamingCardInTranscript();
       ctx.syncComposerStreamingControls();
+    }
+    return;
+  }
+
+  if (event.type === "queue_update") {
+    state.queuedMessagesByChatId.set(chatId, event.queue);
+    if (chatId === state.activeChatId) {
+      ctx.renderQueuedMessages();
+    }
+    return;
+  }
+
+  if (event.type === "config_update") {
+    const prevMeta = state.sessionMetaByChatId.get(chatId);
+    state.sessionMetaByChatId.set(chatId, {
+      modelLabel: event.modelLabel ?? prevMeta?.modelLabel ?? "(idle)",
+      thinkingLevel: event.thinkingLevel ?? prevMeta?.thinkingLevel ?? "default",
+      approvalMode: prevMeta?.approvalMode ?? "always-ask",
+    });
+    if (chatId === state.activeChatId) {
+      ctx.renderSessionControls();
     }
     return;
   }

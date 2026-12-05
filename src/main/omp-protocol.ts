@@ -19,6 +19,21 @@ export type ParsedInboundFrameAction =
   | { kind: "session_settled"; event: OmpAdapterEvent }
   | ParsedExtensionUiAction;
 
+export function extractModelLabel(model: unknown): string | undefined {
+  if (typeof model === "string" && model.trim()) {
+    return model.trim();
+  }
+  if (!model || typeof model !== "object") {
+    return undefined;
+  }
+  const rec = model as Record<string, unknown>;
+  const provider = typeof rec.provider === "string" && rec.provider.trim() ? rec.provider.trim() : "";
+  const id = typeof rec.id === "string" && rec.id.trim() ? rec.id.trim() : "";
+  const name = typeof rec.name === "string" && rec.name.trim() ? rec.name.trim() : "";
+  if (provider && id) return `${provider}/${id}`;
+  return id || name || undefined;
+}
+
 export function parseReadyMetadata(
   frame: Record<string, unknown>,
 ): { ok: true; metadata: OmpReadyMetadata } | { ok: false; error: Error } {
@@ -196,6 +211,30 @@ export function parseInboundEventFrame(
 
   if (type === "state" && frame.state && typeof frame.state === "object") {
     return { kind: "state", state: frame.state as OmpSessionSnapshot };
+  }
+
+  if (type === "queue_update") {
+    const steering = Array.isArray(frame.steering) ? frame.steering.map(String) : [];
+    const followUp = Array.isArray(frame.followUp) ? frame.followUp.map(String) : [];
+    const liveSteered =
+      typeof frame.liveSteered === "number" && Number.isFinite(frame.liveSteered)
+        ? Math.max(0, Math.floor(frame.liveSteered))
+        : 0;
+    return {
+      kind: "event",
+      event: { type: "queue_update", queue: { steering, followUp, liveSteered } },
+    };
+  }
+
+  if (type === "config_update") {
+    return {
+      kind: "event",
+      event: {
+        type: "config_update",
+        modelLabel: extractModelLabel(frame.model),
+        thinkingLevel: typeof frame.thinkingLevel === "string" ? frame.thinkingLevel : undefined,
+      },
+    };
   }
 
   if (type === "message_update") {
