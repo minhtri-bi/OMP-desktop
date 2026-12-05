@@ -324,4 +324,5 @@ export interface DesktopBridgeApi {
   onChatMessage(listener: (payload: { chatId: string; message: ChatMessage }) => void): () => void;
   onOmpEvent(listener: (event: { chatId: string; event: OmpAdapterEvent }) => void): () => void;
   onWorkspaceFsChanged(listener: (event: WorkspaceFsChangeEvent) => void): () => void;
+  onQuickSearchRequested(listener: () => void): () => void;
 }

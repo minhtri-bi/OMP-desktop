@@ -1,10 +1,19 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkspaceFsChangeEvent } from "../../src/shared/contracts";
+
+vi.mock("electron", () => ({
+  dialog: {},
+  ipcMain: { handle: vi.fn() },
+}));
+
+import { MainAppStore } from "../../src/main/app-store";
+import { resolveAuthorizedWorkspaceRoot } from "../../src/main/ipc/workspace-ipc";
 import { searchWorkspaceFiles } from "../../src/main/workspace-search";
 import { WorkspaceWatcherManager } from "../../src/main/workspace-watcher";
+import { isSourceTabAffectedByFsChange } from "../../src/renderer/state/workspace-events";
 
 const tempDirs: string[] = [];
 const activeWatchers: WorkspaceWatcherManager[] = [];
@@ -22,6 +31,7 @@ function writeFile(root: string, relPath: string, content = "ok\n"): void {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   while (activeWatchers.length > 0) {
     activeWatchers.pop()?.disposeAll();
   }
@@ -125,6 +135,54 @@ describe("searchWorkspaceFiles", () => {
     expect(escapedRes?.entries).toEqual([]);
   });
 
+  it("ranks literal path substring matches strictly above long fuzzy matches", () => {
+    const wsRoot = createTempDir("omp-search-tier-");
+    writeFile(wsRoot, "apps/web/src/components/customer/reconciliation/configuration.ts");
+    writeFile(wsRoot, "src/components/customer/reconciliation/v2/configuration.ts");
+
+    const res = searchWorkspaceFiles({
+      workspaceId: "ws-tier",
+      workspaceRoot: wsRoot,
+      workspaceDisplayName: "workspace",
+      query: "src/components/customer/reconciliation/configuration.ts",
+    });
+
+    expect(res?.entries.map((e) => e.relativePath)).toEqual([
+      "apps/web/src/components/customer/reconciliation/configuration.ts",
+      "src/components/customer/reconciliation/v2/configuration.ts",
+    ]);
+  });
+
+  it("re-verifies queued directories before readdir so a mid-search directory swap cannot leak outside filenames", () => {
+    const base = createTempDir("omp-search-toctou-");
+    const wsRoot = path.join(base, "workspace");
+    const outsideDir = path.join(base, "outside");
+    writeFile(wsRoot, "sub/inside.txt");
+    writeFile(outsideDir, "leaked.txt");
+
+    let swapped = false;
+    const res = searchWorkspaceFiles({
+      workspaceId: "ws-toctou",
+      workspaceRoot: wsRoot,
+      workspaceDisplayName: "workspace",
+      query: "",
+      beforeReadDir: (dirPath) => {
+        if (!swapped && path.basename(dirPath) === "sub") {
+          swapped = true;
+          fs.rmSync(dirPath, { recursive: true, force: true });
+          try {
+            fs.symlinkSync(outsideDir, dirPath, "junction");
+          } catch {
+            // If junction creation is restricted, removing the dir still exercises non-existent check.
+          }
+        }
+      },
+    });
+
+    expect(swapped).toBe(true);
+    expect(res?.entries.some((e) => e.relativePath.includes("leaked.txt"))).toBe(false);
+  });
+
   it("returns null for missing or symlinked workspace roots", () => {
     const base = createTempDir("omp-search-root-");
     const realRoot = path.join(base, "real");
@@ -151,6 +209,48 @@ describe("searchWorkspaceFiles", () => {
     } catch {
       // Skip symlink root check if OS restricts junction creation
     }
+  });
+});
+
+describe("resolveAuthorizedWorkspaceRoot", () => {
+  it("rejects unapproved and case-differing paths in memory with zero filesystem calls", () => {
+    const base = createTempDir("omp-auth-root-");
+    const registeredDir = path.join(base, "RegisteredWorkspace");
+    const unapprovedDir = path.join(base, "UnapprovedWorkspace");
+    fs.mkdirSync(registeredDir, { recursive: true });
+    fs.mkdirSync(unapprovedDir, { recursive: true });
+
+    const store = new MainAppStore();
+    const ws = store.addWorkspace(registeredDir, "ws-auth", "RegisteredWorkspace");
+
+    const lstatSpy = vi.spyOn(fs, "lstatSync");
+
+    // Unapproved path must fail closed without touching the filesystem
+    expect(resolveAuthorizedWorkspaceRoot(store, unapprovedDir)).toBeNull();
+    expect(lstatSpy).not.toHaveBeenCalled();
+
+    // Case-differing path must fail closed in memory (prevents case-sensitive NTFS bypass)
+    const wrongCasePath = path.join(path.dirname(ws.workspaceRoot), "registeredworkspace");
+    expect(resolveAuthorizedWorkspaceRoot(store, wrongCasePath)).toBeNull();
+    expect(lstatSpy).not.toHaveBeenCalled();
+
+    // Exact registered canonical root succeeds and verifies disk state once
+    const authorized = resolveAuthorizedWorkspaceRoot(store, ws.workspaceRoot);
+    expect(authorized).toBe(ws.workspaceRoot);
+    expect(lstatSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("isSourceTabAffectedByFsChange", () => {
+  it("marks source tabs affected by direct file edits, ancestor directory renames, and broad rescans without prefix collisions", () => {
+    expect(isSourceTabAffectedByFsChange("src/helpers/format.ts", ["src/helpers", "src/shared"])).toBe(
+      true,
+    );
+    expect(isSourceTabAffectedByFsChange("src/helpers/format.ts", ["src/help"])).toBe(false);
+    expect(isSourceTabAffectedByFsChange("src/helpers/format.ts", ["SRC/HELPERS/FORMAT.TS"])).toBe(
+      true,
+    );
+    expect(isSourceTabAffectedByFsChange("src/helpers/format.ts", [])).toBe(true);
   });
 });
 

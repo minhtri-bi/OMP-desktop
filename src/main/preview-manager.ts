@@ -53,15 +53,18 @@ export class IsolatedPreviewManager {
   private activeTabKey: string | null = null;
   private readonly onRequestNewBrowserTab: (url: string) => void;
   private readonly onBlockedNavigation: (tabKey: string, url: string, reason: string) => void;
+  private readonly onRequestQuickSearch?: () => void;
 
   constructor(params: {
     hostWindow: BaseWindow;
     onRequestNewBrowserTab: (url: string) => void;
     onBlockedNavigation: (tabKey: string, url: string, reason: string) => void;
+    onRequestQuickSearch?: () => void;
   }) {
     this.hostWindow = params.hostWindow;
     this.onRequestNewBrowserTab = params.onRequestNewBrowserTab;
     this.onBlockedNavigation = params.onBlockedNavigation;
+    this.onRequestQuickSearch = params.onRequestQuickSearch;
 
     // Separate profiles stored outside project folders under Electron userData/browser-profiles
     const profileBase = path.join(app.getPath("userData"), "browser-profiles");
@@ -256,6 +259,20 @@ export class IsolatedPreviewManager {
           );
         }
         return { action: "deny" };
+      });
+
+      // Route Ctrl/Cmd+P back to the desktop shell without adding any preload or IPC bridge.
+      view.webContents.on("before-input-event", (event, input) => {
+        if (
+          input.type === "keyDown" &&
+          (input.control || input.meta) &&
+          !input.alt &&
+          !input.shift &&
+          input.key.toLowerCase() === "p"
+        ) {
+          event.preventDefault();
+          this.onRequestQuickSearch?.();
+        }
       });
 
       this.hostWindow.contentView.addChildView(view);
