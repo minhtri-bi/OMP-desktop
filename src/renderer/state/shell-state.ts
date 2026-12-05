@@ -1,0 +1,193 @@
+import type {
+  ChatThread,
+  ChatWorkspaceBinding,
+  DesktopBridgeApi,
+  LineAnchor,
+  OmpDialogRequest,
+  ResolvedPreviewDescriptor,
+  SourceFileContent,
+  WorkspaceDescriptor,
+} from "../../shared/contracts";
+import type { OpenUrlPromptItem } from "../dialog-cards";
+import type { PdfPreviewController } from "../pdf-viewer";
+
+declare global {
+  interface Window {
+    ompDesktop: DesktopBridgeApi;
+  }
+}
+
+export interface OpenTab {
+  tabKey: string;
+  kind: "pdf" | "source" | "html-isolated-browser" | "browser";
+  title: string;
+  descriptor?: ResolvedPreviewDescriptor;
+  owningBinding?: ChatWorkspaceBinding;
+  sourceData?: SourceFileContent;
+  pdfBytes?: Uint8Array;
+  pdfPage?: number;
+  pdfTotalPages?: number;
+  pdfZoom?: number;
+  browserUrl?: string;
+  allowExternalNetwork?: boolean;
+}
+
+export interface ShellElements {
+  workspaceListEl: HTMLElement;
+  chatListEl: HTMLElement;
+  newProjectChatBtn: HTMLButtonElement;
+  explorerHeadingEl: HTMLElement;
+  fileTreeEl: HTMLElement;
+  activeChatTitleEl: HTMLElement;
+  activeChatScopeEl: HTMLElement;
+  attachStandaloneBtn: HTMLElement;
+  linkErrorBannerEl: HTMLElement;
+  linkErrorCodeEl: HTMLElement;
+  linkErrorMessageEl: HTMLElement;
+  dismissErrorBtn: HTMLElement;
+  onboardingSlotEl: HTMLElement;
+  chatTranscriptEl: HTMLElement;
+  chatDialogsEl: HTMLElement;
+  standaloneAttachmentsEl: HTMLElement;
+  composerForm: HTMLFormElement;
+  composerInput: HTMLTextAreaElement;
+  composerAbortBtn: HTMLButtonElement;
+  composerSendBtn: HTMLButtonElement;
+  tabStripEl: HTMLElement;
+  breadcrumbsBarEl: HTMLElement;
+  breadcrumbsNavEl: HTMLElement;
+  breadcrumbSiblingsEl: HTMLElement;
+  previewToolbarEl: HTMLElement;
+  previewEmptyEl: HTMLElement;
+  sourceViewerEl: HTMLElement;
+  pdfViewerEl: HTMLElement;
+  pdfCanvasEl: HTMLCanvasElement;
+  isolatedViewHostEl: HTMLElement;
+  openFolderBtn: HTMLElement;
+  newBrowserTabBtn: HTMLElement;
+  runtimeBadgeEl: HTMLElement | null;
+}
+
+export interface ShellState {
+  workspaces: WorkspaceDescriptor[];
+  activeWorkspaceId: string | null;
+  chats: ChatThread[];
+  activeChatId: string;
+  openTabs: OpenTab[];
+  activeTabKey: string | null;
+  browserTabCounter: number;
+  expandedDirsByWorkspace: Map<string, Set<string>>;
+  turnActiveChats: Set<string>;
+  streamingTextByChatId: Map<string, string>;
+  pendingDialogsByChatId: Map<string, OmpDialogRequest[]>;
+  pendingOpenUrlByChatId: Map<string, OpenUrlPromptItem>;
+  unconfiguredModelChatIds: Set<string>;
+  dialogContainerByChatId: Map<string, HTMLElement>;
+  draftSyncTimer: ReturnType<typeof setTimeout> | null;
+}
+
+export interface OpenFileReferenceParams {
+  chatId: string;
+  messageId: string;
+  isRestoredMessage: boolean;
+  owningBinding: ChatWorkspaceBinding;
+  rawTarget: string;
+  anchor?: LineAnchor;
+  preferSourceView?: boolean;
+}
+
+export interface ShellContext {
+  api: DesktopBridgeApi;
+  state: ShellState;
+  els: ShellElements;
+  pdfController: PdfPreviewController;
+  showError: (code: string, message: string) => void;
+  clearError: () => void;
+  hideSiblingPopover: () => void;
+  renderWorkspaces: () => void;
+  renderChatList: () => void;
+  renderFileTree: () => Promise<void>;
+  renderOnboardingSlot: () => void;
+  syncComposerStreamingControls: () => void;
+  syncStreamingCardInTranscript: () => void;
+  renderChatDialogs: () => void;
+  renderActiveChat: () => void;
+  openFileReference: (params: OpenFileReferenceParams) => Promise<void>;
+  openBrowserTab: (initialUrl?: string) => Promise<void>;
+  renderTabStrip: () => void;
+  renderBreadcrumbs: (tab: OpenTab) => void;
+  renderToolbar: (tab: OpenTab) => void;
+  activateTab: (tabKey: string | null) => Promise<void>;
+  closeTab: (tabKey: string) => Promise<void>;
+  syncActiveIsolatedViewBounds: () => Promise<void>;
+}
+
+export function createShellState(): ShellState {
+  return {
+    workspaces: [],
+    activeWorkspaceId: null,
+    chats: [],
+    activeChatId: "",
+    openTabs: [],
+    activeTabKey: null,
+    browserTabCounter: 0,
+    expandedDirsByWorkspace: new Map<string, Set<string>>(),
+    turnActiveChats: new Set<string>(),
+    streamingTextByChatId: new Map<string, string>(),
+    pendingDialogsByChatId: new Map<string, OmpDialogRequest[]>(),
+    pendingOpenUrlByChatId: new Map<string, OpenUrlPromptItem>(),
+    unconfiguredModelChatIds: new Set<string>(),
+    dialogContainerByChatId: new Map<string, HTMLElement>(),
+    draftSyncTimer: null,
+  };
+}
+
+export function queryShellElements(): ShellElements {
+  return {
+    workspaceListEl: document.getElementById("workspace-list")!,
+    chatListEl: document.getElementById("chat-list")!,
+    newProjectChatBtn: document.getElementById("new-project-chat-btn") as HTMLButtonElement,
+    explorerHeadingEl: document.getElementById("explorer-heading")!,
+    fileTreeEl: document.getElementById("file-tree")!,
+    activeChatTitleEl: document.getElementById("active-chat-title")!,
+    activeChatScopeEl: document.getElementById("active-chat-scope")!,
+    attachStandaloneBtn: document.getElementById("attach-standalone-btn")!,
+    linkErrorBannerEl: document.getElementById("link-error-banner")!,
+    linkErrorCodeEl: document.getElementById("link-error-code")!,
+    linkErrorMessageEl: document.getElementById("link-error-message")!,
+    dismissErrorBtn: document.getElementById("dismiss-error-btn")!,
+    onboardingSlotEl: document.getElementById("onboarding-slot")!,
+    chatTranscriptEl: document.getElementById("chat-transcript")!,
+    chatDialogsEl: document.getElementById("chat-dialogs")!,
+    standaloneAttachmentsEl: document.getElementById("standalone-attachments")!,
+    composerForm: document.getElementById("composer-form") as HTMLFormElement,
+    composerInput: document.getElementById("composer-input") as HTMLTextAreaElement,
+    composerAbortBtn: document.getElementById("composer-abort-btn") as HTMLButtonElement,
+    composerSendBtn: document.getElementById("composer-send-btn") as HTMLButtonElement,
+    tabStripEl: document.getElementById("tab-strip")!,
+    breadcrumbsBarEl: document.getElementById("breadcrumbs-bar")!,
+    breadcrumbsNavEl: document.getElementById("breadcrumbs-nav")!,
+    breadcrumbSiblingsEl: document.getElementById("breadcrumb-siblings")!,
+    previewToolbarEl: document.getElementById("preview-toolbar")!,
+    previewEmptyEl: document.getElementById("preview-empty")!,
+    sourceViewerEl: document.getElementById("source-viewer")!,
+    pdfViewerEl: document.getElementById("pdf-viewer")!,
+    pdfCanvasEl: document.getElementById("pdf-canvas") as HTMLCanvasElement,
+    isolatedViewHostEl: document.getElementById("isolated-view-host")!,
+    openFolderBtn: document.getElementById("open-folder-btn")!,
+    newBrowserTabBtn: document.getElementById("new-browser-tab-btn")!,
+    runtimeBadgeEl: document.getElementById("runtime-badge"),
+  };
+}
+
+export function getActiveChat(state: ShellState): ChatThread | undefined {
+  return state.chats.find((c) => c.chatId === state.activeChatId);
+}
+
+export function getActiveWorkspace(state: ShellState): WorkspaceDescriptor | undefined {
+  return state.workspaces.find((w) => w.workspaceId === state.activeWorkspaceId);
+}
+
+export function getActiveTab(state: ShellState): OpenTab | undefined {
+  return state.openTabs.find((t) => t.tabKey === state.activeTabKey);
+}

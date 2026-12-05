@@ -1,0 +1,214 @@
+import {
+  getActiveTab,
+  type OpenFileReferenceParams,
+  type OpenTab,
+  type ShellContext,
+} from "../state/shell-state";
+import { renderSourceContent } from "./source-viewer";
+
+export function getIsolatedHostBounds(ctx: ShellContext): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} {
+  const rect = ctx.els.isolatedViewHostEl.getBoundingClientRect();
+  return {
+    x: Math.round(rect.left),
+    y: Math.round(rect.top),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height),
+  };
+}
+
+export async function syncActiveIsolatedViewBounds(ctx: ShellContext): Promise<void> {
+  const tab = getActiveTab(ctx.state);
+  if (!tab || (tab.kind !== "html-isolated-browser" && tab.kind !== "browser")) {
+    return;
+  }
+  if (!ctx.els.breadcrumbSiblingsEl.classList.contains("hidden")) {
+    await ctx.api.hideIsolatedViews();
+    return;
+  }
+  const bounds = getIsolatedHostBounds(ctx);
+  await ctx.api.setIsolatedViewBounds(tab.tabKey, bounds);
+}
+
+export async function openFileReference(
+  ctx: ShellContext,
+  params: OpenFileReferenceParams,
+): Promise<void> {
+  const { state, api } = ctx;
+  ctx.clearError();
+  ctx.hideSiblingPopover();
+
+  const resolved = await api.resolveAndOpenLink(params);
+  if (!resolved.ok) {
+    ctx.showError(resolved.code, resolved.message);
+    return;
+  }
+
+  const descriptor = resolved.descriptor;
+  if (descriptor.viewerKind === "folder-explorer") {
+    if (params.owningBinding.kind === "project") {
+      state.activeWorkspaceId = params.owningBinding.workspaceId;
+      const expanded =
+        state.expandedDirsByWorkspace.get(params.owningBinding.workspaceId) ?? new Set<string>();
+      expanded.add(descriptor.displayPath);
+      state.expandedDirsByWorkspace.set(params.owningBinding.workspaceId, expanded);
+      ctx.renderWorkspaces();
+      await ctx.renderFileTree();
+    }
+    return;
+  }
+
+  // Case-insensitive tab deduplication: second click focuses existing tab!
+  const existing = state.openTabs.find((t) => t.tabKey === descriptor.tabKey);
+  if (existing) {
+    if (params.anchor && existing.descriptor) {
+      existing.descriptor.anchor = params.anchor;
+    }
+    await ctx.activateTab(existing.tabKey);
+    return;
+  }
+
+  const title = descriptor.displayPath.split("/").pop() ?? descriptor.displayPath;
+  const newTab: OpenTab = {
+    tabKey: descriptor.tabKey,
+    kind: descriptor.viewerKind,
+    title: params.preferSourceView ? `${title} (source)` : title,
+    descriptor,
+    owningBinding: params.owningBinding,
+    allowExternalNetwork: false,
+  };
+
+  if (descriptor.viewerKind === "source") {
+    newTab.sourceData = await api.readSourceFile(descriptor.canonicalPath, params.owningBinding);
+  } else if (descriptor.viewerKind === "pdf") {
+    newTab.pdfBytes = await api.readPdfBytes(descriptor.canonicalPath, params.owningBinding);
+    newTab.pdfPage = 1;
+    newTab.pdfZoom = 1.0;
+  } else if (descriptor.viewerKind === "html-isolated-browser") {
+    newTab.browserUrl = descriptor.isolatedPreviewUrl;
+    newTab.allowExternalNetwork = false;
+  }
+
+  state.openTabs.push(newTab);
+  await ctx.activateTab(newTab.tabKey);
+}
+
+export async function openBrowserTab(ctx: ShellContext, initialUrl = "about:blank"): Promise<void> {
+  const { state } = ctx;
+  ctx.clearError();
+  ctx.hideSiblingPopover();
+  state.browserTabCounter += 1;
+  const tabKey = `browser:${state.browserTabCounter}`;
+  const url = /^https?:\/\//i.test(initialUrl) ? initialUrl : "https://example.com";
+  const tab: OpenTab = {
+    tabKey,
+    kind: "browser",
+    title: "Browser",
+    browserUrl: url,
+    allowExternalNetwork: true,
+  };
+  state.openTabs.push(tab);
+  await ctx.activateTab(tabKey);
+}
+
+export async function activateTab(ctx: ShellContext, tabKey: string | null): Promise<void> {
+  const { state, els, api, pdfController } = ctx;
+  state.activeTabKey = tabKey;
+  ctx.renderTabStrip();
+
+  const tab = getActiveTab(state);
+  if (!tab) {
+    await api.hideIsolatedViews();
+    els.breadcrumbsBarEl.classList.add("hidden");
+    els.previewToolbarEl.classList.add("hidden");
+    els.sourceViewerEl.classList.add("hidden");
+    els.pdfViewerEl.classList.add("hidden");
+    els.isolatedViewHostEl.classList.add("hidden");
+    els.previewEmptyEl.classList.remove("hidden");
+    return;
+  }
+
+  els.previewEmptyEl.classList.add("hidden");
+  ctx.renderBreadcrumbs(tab);
+  ctx.renderToolbar(tab);
+
+  if (tab.kind === "source") {
+    await api.hideIsolatedViews();
+    els.pdfViewerEl.classList.add("hidden");
+    els.isolatedViewHostEl.classList.add("hidden");
+    els.sourceViewerEl.classList.remove("hidden");
+    renderSourceContent(ctx, tab);
+    return;
+  }
+
+  if (tab.kind === "pdf") {
+    await api.hideIsolatedViews();
+    els.sourceViewerEl.classList.add("hidden");
+    els.isolatedViewHostEl.classList.add("hidden");
+    els.pdfViewerEl.classList.add("hidden");
+    await pdfController.destroy();
+    if (tab.pdfBytes) {
+      try {
+        const pdfState = await pdfController.loadBytes(tab.pdfBytes.slice());
+        tab.pdfPage = pdfState.currentPage;
+        tab.pdfTotalPages = pdfState.totalPages;
+        tab.pdfZoom = pdfState.zoom;
+        els.pdfViewerEl.classList.remove("hidden");
+        ctx.renderToolbar(tab);
+      } catch (err) {
+        await pdfController.destroy();
+        tab.pdfPage = 0;
+        tab.pdfTotalPages = 0;
+        ctx.renderToolbar(tab);
+        ctx.showError(
+          "PDF_LOAD_ERROR",
+          `Could not render PDF "${tab.title}": ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    return;
+  }
+
+  if (tab.kind === "html-isolated-browser" || tab.kind === "browser") {
+    els.sourceViewerEl.classList.add("hidden");
+    els.pdfViewerEl.classList.add("hidden");
+    delete els.isolatedViewHostEl.dataset.viewReady;
+    els.isolatedViewHostEl.classList.remove("hidden");
+    // Wait one layout frame so isolatedViewHostEl has final non-zero bounds
+    await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    const bounds = getIsolatedHostBounds(ctx);
+    const res = await api.openIsolatedView({
+      tabKey: tab.tabKey,
+      kind: tab.kind === "html-isolated-browser" ? "html-preview" : "browser",
+      url: tab.browserUrl ?? "about:blank",
+      workspaceToken: tab.descriptor?.workspaceToken,
+      allowExternalNetwork: tab.allowExternalNetwork ?? false,
+      bounds,
+    });
+    if (!res.ok) {
+      ctx.showError("PREVIEW_BLOCKED", res.error);
+    } else {
+      els.isolatedViewHostEl.dataset.viewReady = "true";
+    }
+  }
+}
+
+export async function closeTab(ctx: ShellContext, tabKey: string): Promise<void> {
+  const { state, api } = ctx;
+  const idx = state.openTabs.findIndex((t) => t.tabKey === tabKey);
+  if (idx === -1) return;
+  const [removed] = state.openTabs.splice(idx, 1);
+  if (removed && (removed.kind === "html-isolated-browser" || removed.kind === "browser")) {
+    await api.closeIsolatedView(tabKey);
+  }
+  if (state.activeTabKey === tabKey) {
+    const next = state.openTabs[idx] ?? state.openTabs[idx - 1] ?? null;
+    await ctx.activateTab(next ? next.tabKey : null);
+  } else {
+    ctx.renderTabStrip();
+  }
+}

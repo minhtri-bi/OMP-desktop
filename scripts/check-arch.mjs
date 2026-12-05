@@ -4,17 +4,10 @@ import path from "node:path";
 const DEFAULT_MAX_LINES = 500;
 
 /**
- * Temporary ratchet caps for pre-Stage-2.5B large modules.
- * Lower these caps as Stage 2.5B modularizes each file; never raise them without an ADR/PR justification.
+ * Stage 2.5B modularized all legacy large modules under DEFAULT_MAX_LINES (500).
+ * Keep this map empty unless an explicit ADR/PR exception is temporarily required.
  */
-const LEGACY_LINE_CAPS = {
-  "src/renderer/app.ts": 1550,
-  "src/main/main.ts": 1100,
-  "src/main/omp-adapter.ts": 1050,
-  "src/main/path-resolver.ts": 880,
-  "src/renderer/dialog-cards.ts": 700,
-  "src/shared/link-parser.ts": 620,
-};
+const LEGACY_LINE_CAPS = {};
 
 const NODE_BUILTINS = new Set([
   "assert",

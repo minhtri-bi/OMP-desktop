@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { build as esbuild } from "esbuild";
 import { afterEach, describe, expect, it } from "vitest";
 
 const REPO_ROOT = path.resolve(process.cwd());
@@ -310,5 +311,30 @@ describe("Harness v2 computational sensors", () => {
     };
     expect(runPrGate(analysisSnapshot).ok).toBe(false);
     expect(runPrGate(analysisSnapshot, ["--allow-open-analysis"]).ok).toBe(true);
+  });
+
+  it("check-arch enforces the 500-line cap on former legacy files and esbuild bundles modular CSS", async () => {
+    const dir = createTempRepo();
+    const oversized = `${Array.from({ length: 505 }, (_, i) => `export const x${i} = ${i};`).join("\n")}\n`;
+    writeFile(dir, "src/renderer/app.ts", oversized);
+    writeFile(dir, "src/main/main.ts", oversized);
+
+    const archRes = runSensor(SCRIPTS.arch, dir);
+    expect(archRes.ok).toBe(false);
+    expect(archRes.output).toContain("src/renderer/app.ts has 506 lines, exceeding default modularity cap (500 lines)");
+    expect(archRes.output).toContain("src/main/main.ts has 506 lines, exceeding default modularity cap (500 lines)");
+
+    const cssResult = await esbuild({
+      entryPoints: [path.join(REPO_ROOT, "src/renderer/styles.css")],
+      bundle: true,
+      write: false,
+    });
+    const bundledCss = cssResult.outputFiles[0]?.text ?? "";
+    expect(bundledCss).not.toMatch(/@import\b/);
+    expect(bundledCss).toContain(".app-shell");
+    expect(bundledCss).toContain(".sidebar");
+    expect(bundledCss).toContain(".chat-pane");
+    expect(bundledCss).toContain(".preview-pane");
+    expect(bundledCss).toContain(".dialog-card");
   });
 });

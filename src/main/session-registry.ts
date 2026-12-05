@@ -1,0 +1,382 @@
+import fs from "node:fs";
+import path from "node:path";
+import type {
+  ChatMessage,
+  ChatThread,
+  OmpAdapterEvent,
+  OmpDialogResponse,
+  RuntimeDiagnostics,
+} from "../shared/contracts";
+import { parseReplyLinks } from "../shared/link-parser";
+import { extractAssistantText, extractStreamingUpdateText } from "../shared/omp-message";
+import type { MainAppStore } from "./app-store";
+import { OmpRuntimeAdapter } from "./omp-adapter";
+import { canonicalizeExistingPath } from "./path-resolver";
+
+interface ActivePromptAttempt {
+  token: number;
+  aborted: boolean;
+  dispatched: boolean;
+}
+
+export interface SessionRegistryDeps {
+  store: MainAppStore;
+  getUserDataPath: () => string;
+  sendOmpEvent: (chatId: string, event: OmpAdapterEvent) => void;
+  broadcastChatMessage: (chatId: string, message: ChatMessage) => void;
+}
+
+export class OmpSessionRegistry {
+  private readonly adaptersByChatId = new Map<string, OmpRuntimeAdapter>();
+  private readonly startingAdaptersByChatId = new Map<string, Promise<OmpRuntimeAdapter>>();
+  private readonly startingAdapterInstancesByChatId = new Map<string, OmpRuntimeAdapter>();
+  private readonly activePromptByChatId = new Map<string, ActivePromptAttempt>();
+  private nextPromptToken = 0;
+
+  constructor(private readonly deps: SessionRegistryDeps) {}
+
+  getDiagnostics(): RuntimeDiagnostics {
+    let totalPrompts = this.deps.store.diagnostics.promptRequestCount;
+    for (const adapter of this.adaptersByChatId.values()) {
+      totalPrompts += adapter.getPromptRequestCount();
+    }
+    return {
+      ...this.deps.store.diagnostics,
+      promptRequestCount: totalPrompts,
+    };
+  }
+
+  private async ensureRunningAdapter(chat: ChatThread): Promise<OmpRuntimeAdapter> {
+    const { store } = this.deps;
+    const chatId = chat.chatId;
+
+    const existing = this.adaptersByChatId.get(chatId);
+    if (existing && existing.isRunning()) {
+      return existing;
+    }
+    if (existing) {
+      store.diagnostics.promptRequestCount += existing.getPromptRequestCount();
+      this.adaptersByChatId.delete(chatId);
+      await existing.dispose();
+    }
+
+    const inflight = this.startingAdaptersByChatId.get(chatId);
+    if (inflight) {
+      return inflight;
+    }
+
+    const startPromise = (async () => {
+      if (chat.owningBinding.kind === "project") {
+        const rootCandidate = chat.owningBinding.workspaceRoot;
+        if (rootCandidate.startsWith("\\\\") || rootCandidate.startsWith("//")) {
+          throw new Error("Owning workspace uses an unsupported UNC or device path.");
+        }
+        let rootLs: fs.Stats;
+        try {
+          rootLs = fs.lstatSync(rootCandidate);
+        } catch {
+          throw new Error(
+            `Owning workspace "${chat.owningBinding.workspaceDisplayName}" is no longer available on disk.`,
+          );
+        }
+        if (rootLs.isSymbolicLink() || !rootLs.isDirectory()) {
+          throw new Error(
+            `Owning workspace "${chat.owningBinding.workspaceDisplayName}" is not a valid local directory.`,
+          );
+        }
+      }
+
+      const ompBin = process.env.OMP_DESKTOP_OMP_PATH || "omp";
+      let ompArgsPrefix: string[] | undefined;
+      if (process.env.OMP_DESKTOP_OMP_ARGS_PREFIX) {
+        try {
+          const parsed = JSON.parse(process.env.OMP_DESKTOP_OMP_ARGS_PREFIX) as unknown;
+          if (Array.isArray(parsed) && parsed.every((item) => typeof item === "string")) {
+            ompArgsPrefix = parsed;
+          }
+        } catch {
+          // ignore malformed optional test override
+        }
+      }
+
+      const adapter = new OmpRuntimeAdapter();
+      // Register the starting instance immediately so extension `session_start` dialogs
+      // can receive `extension_ui_response` frames before protocol v2 negotiation completes.
+      this.startingAdapterInstancesByChatId.set(chatId, adapter);
+
+      let adapterPartialText = "";
+      adapter.onEvent((ev) => {
+        let appendedMessage: ChatMessage | null = null;
+        if (ev.type === "ready") {
+          store.diagnostics.ompStatus = "ready";
+          store.diagnostics.ompVersion = ev.metadata.ompVersion;
+        } else if (ev.type === "message_update") {
+          const next = extractStreamingUpdateText(ev.payload, adapterPartialText);
+          if (next !== null) {
+            adapterPartialText = next;
+          }
+        } else if (ev.type === "message_end") {
+          adapterPartialText = "";
+          const targetChat = store.chats.get(chatId);
+          const extracted = extractAssistantText(ev.message);
+          if (targetChat && extracted) {
+            const messageId = `omp-${Date.now()}-${targetChat.messages.length}`;
+            const parsedLinks = parseReplyLinks(extracted.text, messageId);
+            appendedMessage = store.appendAndPersistChatMessage(chatId, {
+              messageId,
+              role: extracted.role,
+              text: extracted.text,
+              links: parsedLinks.length > 0 ? parsedLinks : undefined,
+              isRestoredMessage: false,
+            });
+          }
+        } else if (ev.type === "prompt_result") {
+          const trimmedPartial = adapterPartialText.trim();
+          adapterPartialText = "";
+          if (ev.status === "aborted") {
+            const targetChat = store.chats.get(chatId);
+            if (targetChat) {
+              if (trimmedPartial.length > 0) {
+                const messageId = `omp-aborted-${Date.now()}-${targetChat.messages.length}`;
+                const parsedLinks = parseReplyLinks(trimmedPartial, messageId);
+                appendedMessage = store.appendAndPersistChatMessage(chatId, {
+                  messageId,
+                  role: "assistant",
+                  text: `${trimmedPartial}\n\n[Turn aborted]`,
+                  links: parsedLinks.length > 0 ? parsedLinks : undefined,
+                  isRestoredMessage: false,
+                });
+              } else {
+                appendedMessage = store.appendAndPersistChatMessage(chatId, {
+                  messageId: `sys-aborted-${Date.now()}-${targetChat.messages.length}`,
+                  role: "system",
+                  text: "Turn aborted.",
+                  isRestoredMessage: false,
+                });
+              }
+            }
+          }
+        } else if (ev.type === "session_settled") {
+          adapterPartialText = "";
+        } else if (ev.type === "transport_error") {
+          if (!ev.recoverable) {
+            adapterPartialText = "";
+          }
+          if (ev.code === "NO_CONFIGURED_MODEL") {
+            store.diagnostics.ompStatus = "no-configured-model";
+            store.diagnostics.lastError = ev.message;
+          } else if (!ev.recoverable) {
+            store.diagnostics.ompStatus = "error";
+            store.diagnostics.lastError = ev.message;
+          }
+          if (!ev.recoverable) {
+            if (this.adaptersByChatId.get(chatId) === adapter) {
+              store.diagnostics.promptRequestCount += adapter.getPromptRequestCount();
+              this.adaptersByChatId.delete(chatId);
+            }
+            if (this.startingAdapterInstancesByChatId.get(chatId) === adapter) {
+              this.startingAdapterInstancesByChatId.delete(chatId);
+            }
+            // Ensure idempotent disposal (including Job Object cleanup) on every fatal eviction.
+            void adapter.dispose();
+          }
+        }
+        this.deps.sendOmpEvent(chatId, ev);
+        if (appendedMessage) {
+          this.deps.broadcastChatMessage(chatId, appendedMessage);
+        }
+      });
+
+      const userDataPath = this.deps.getUserDataPath();
+      const standaloneCwd = path.join(userDataPath, "standalone-cwd");
+      const sessionDir = store.sessionDirForChat(chatId, userDataPath);
+
+      try {
+        await adapter.start({
+          ompExecutablePath: ompBin,
+          ompArgsPrefix,
+          scope:
+            chat.owningBinding.kind === "project"
+              ? {
+                  kind: "project",
+                  workspaceId: chat.owningBinding.workspaceId,
+                  canonicalWorkspaceRoot: canonicalizeExistingPath(chat.owningBinding.workspaceRoot),
+                }
+              : {
+                  kind: "standalone",
+                  standaloneCwd,
+                },
+          approvalMode: "always-ask",
+          sessionDir,
+          resumeSession: true,
+          supportsFormDialog: false,
+          supportsAskDialog: true,
+          requireProtocolV2: true,
+          shutdownTimeoutMs: 5_000,
+        });
+        if (!adapter.isRunning()) {
+          throw new Error("OMP runtime exited before startup completed.");
+        }
+        this.adaptersByChatId.set(chatId, adapter);
+        return adapter;
+      } finally {
+        if (this.startingAdapterInstancesByChatId.get(chatId) === adapter) {
+          this.startingAdapterInstancesByChatId.delete(chatId);
+        }
+      }
+    })();
+
+    this.startingAdaptersByChatId.set(chatId, startPromise);
+    try {
+      return await startPromise;
+    } finally {
+      this.startingAdaptersByChatId.delete(chatId);
+    }
+  }
+
+  async sendPrompt(
+    chatId: string,
+    text: string,
+  ): Promise<{ ok: true; agentInvoked: boolean } | { ok: false; error: string }> {
+    const { store } = this.deps;
+    const chat = store.chats.get(chatId);
+    if (!chat) {
+      return { ok: false, error: "Unknown chat thread." };
+    }
+    const trimmed = text.trim();
+    if (!trimmed) {
+      return { ok: false, error: "Prompt text cannot be empty." };
+    }
+
+    const attempt: ActivePromptAttempt = {
+      token: ++this.nextPromptToken,
+      aborted: false,
+      dispatched: false,
+    };
+    this.activePromptByChatId.set(chatId, attempt);
+
+    // Main process is the single source of truth for transcript messages and persistence.
+    chat.composerDraft = "";
+    const userMessage: ChatMessage = {
+      messageId: `user-${Date.now()}-${chat.messages.length}`,
+      role: "user",
+      text: trimmed,
+      isRestoredMessage: false,
+    };
+    store.appendAndPersistChatMessage(chatId, userMessage);
+    this.deps.broadcastChatMessage(chatId, userMessage);
+
+    try {
+      let adapter: OmpRuntimeAdapter;
+      try {
+        adapter = await this.ensureRunningAdapter(chat);
+      } catch (err) {
+        if (attempt.aborted) {
+          return { ok: true, agentInvoked: false };
+        }
+        store.diagnostics.lastError = err instanceof Error ? err.message : String(err);
+        return { ok: false, error: store.diagnostics.lastError };
+      }
+
+      // Guard dispatch after startup completes so a prompt cancelled during startup never reaches OMP.
+      if (attempt.aborted || this.activePromptByChatId.get(chatId)?.token !== attempt.token) {
+        return { ok: true, agentInvoked: false };
+      }
+
+      attempt.dispatched = true;
+      try {
+        const promptRes = await adapter.sendPrompt(trimmed);
+        return { ok: true, agentInvoked: promptRes.agentInvoked };
+      } catch (err) {
+        if (attempt.aborted) {
+          return { ok: true, agentInvoked: false };
+        }
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    } finally {
+      if (this.activePromptByChatId.get(chatId)?.token === attempt.token) {
+        this.activePromptByChatId.delete(chatId);
+      }
+    }
+  }
+
+  async abortTurn(chatId: string): Promise<void> {
+    const { store } = this.deps;
+    const attempt = this.activePromptByChatId.get(chatId);
+    const startingAdapter = this.startingAdapterInstancesByChatId.get(chatId);
+    const readyAdapter = this.adaptersByChatId.get(chatId);
+
+    if (attempt) {
+      attempt.aborted = true;
+    }
+
+    // If the prompt was already dispatched to a running adapter, send RPC abort.
+    if (readyAdapter && readyAdapter.isRunning() && (!attempt || attempt.dispatched)) {
+      await readyAdapter.abort();
+      return;
+    }
+
+    // Otherwise Stop was pressed during startup (e.g. while a session_start dialog was waiting)
+    // or before prompt dispatch: cancel submission, dispose any starting adapter, clear startup
+    // dialogs, and settle the turn cleanly so the original prompt never runs.
+    if (startingAdapter) {
+      this.startingAdapterInstancesByChatId.delete(chatId);
+      await startingAdapter.dispose();
+    }
+
+    if (attempt || startingAdapter) {
+      this.deps.sendOmpEvent(chatId, {
+        type: "prompt_result",
+        agentInvoked: false,
+        status: "aborted",
+        sessionSettled: true,
+      });
+      const targetChat = store.chats.get(chatId);
+      if (targetChat) {
+        const abortedMsg = store.appendAndPersistChatMessage(chatId, {
+          messageId: `sys-aborted-${Date.now()}-${targetChat.messages.length}`,
+          role: "system",
+          text: "Turn aborted.",
+          isRestoredMessage: false,
+        });
+        if (abortedMsg) {
+          this.deps.broadcastChatMessage(chatId, abortedMsg);
+        }
+      }
+    }
+  }
+
+  async respondToDialog(
+    chatId: string,
+    response: OmpDialogResponse,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!response || typeof response !== "object" || typeof response.id !== "string" || !response.id) {
+      return { ok: false, error: "Invalid dialog response payload." };
+    }
+    // Permit dialog responses for both running and starting adapters as soon as stdin is writable,
+    // so startup `session_start` extension dialogs can unblock protocol negotiation.
+    const adapter =
+      this.adaptersByChatId.get(chatId) ?? this.startingAdapterInstancesByChatId.get(chatId);
+    if (!adapter || !adapter.isTransportWritable()) {
+      return { ok: false, error: "OMP runtime is not active for this chat." };
+    }
+    try {
+      await adapter.respondToDialog(response);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async disposeAll(): Promise<void> {
+    const activeAdapters = Array.from(
+      new Set<OmpRuntimeAdapter>([
+        ...this.adaptersByChatId.values(),
+        ...this.startingAdapterInstancesByChatId.values(),
+      ]),
+    );
+    this.adaptersByChatId.clear();
+    this.startingAdapterInstancesByChatId.clear();
+    await Promise.allSettled(activeAdapters.map((adapter) => adapter.dispose()));
+  }
+}

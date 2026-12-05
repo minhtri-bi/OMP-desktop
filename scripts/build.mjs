@@ -40,15 +40,17 @@ await Promise.all([
     outfile: path.join(distDir, "renderer/app.js"),
     sourcemap: true,
   }),
+  build({
+    entryPoints: [path.join(root, "src/renderer/styles.css")],
+    bundle: true,
+    outfile: path.join(distDir, "renderer/styles.css"),
+    sourcemap: true,
+  }),
 ]);
 
 fs.copyFileSync(
   path.join(root, "src/renderer/index.html"),
   path.join(distDir, "renderer/index.html"),
-);
-fs.copyFileSync(
-  path.join(root, "src/renderer/styles.css"),
-  path.join(distDir, "renderer/styles.css"),
 );
 fs.copyFileSync(
   path.join(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs"),
