@@ -172,9 +172,21 @@ export function registerWorkspaceIpcHandlers(deps: {
   ipcMain.handle(
     "omp-desktop:create-project-chat",
     (_event, workspaceId: string): ChatThread | null => {
-      const ws = store.workspaces.get(workspaceId);
+      if (typeof workspaceId !== "string" || !workspaceId) {
+        return null;
+      }
+      const ws = findAuthorizedWorkspace(store, workspaceId);
       if (!ws) return null;
-      const chat = store.getOrCreateProjectChat(ws, true);
+      const verifiedRoot = resolveAuthorizedWorkspaceRoot(store, ws.workspaceRoot);
+      if (!verifiedRoot) return null;
+      const targetWs = store.workspaces.get(ws.workspaceId) ?? {
+        ...ws,
+        workspaceRoot: verifiedRoot,
+      };
+      const chat = store.getOrCreateProjectChat(targetWs, true);
+      if (store.workspaces.has(targetWs.workspaceId)) {
+        store.activeWorkspaceId = targetWs.workspaceId;
+      }
       store.activeChatId = chat.chatId;
       store.persistState();
       return chat;

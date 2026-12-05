@@ -6,16 +6,36 @@
   background: var(--bg-surface);
 }
 
-.tab-strip {
+.preview-pane-header {
   height: 40px;
+  display: flex;
+  align-items: stretch;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.tab-strip {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
   padding: 0 8px;
   display: flex;
   align-items: flex-end;
   gap: 4px;
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border-hairline);
+  background: transparent;
   overflow-x: auto;
+}
+
+.preview-collapse-btn {
   flex-shrink: 0;
+  align-self: center;
+  margin: 0 6px 0 2px;
+  color: var(--ink-secondary);
+}
+
+.preview-collapse-btn:hover {
+  color: var(--ink-primary);
 }
 
 .tab-item {

@@ -39,10 +39,20 @@
           <button id="new-browser-tab-btn" class="btn btn-subtle" type="button" data-testid="new-browser-tab-btn">
             + Browser Tab
           </button>
+          <button
+            id="toggle-preview-pane-btn"
+            class="btn btn-subtle"
+            type="button"
+            aria-pressed="false"
+            data-testid="toggle-preview-pane-btn"
+            title="Show or hide the preview & browser panel"
+          >
+            Preview
+          </button>
         </div>
       </header>
 
-      <div class="workspace-grid">
+      <div id="workspace-grid" class="workspace-grid right-pane-collapsed" data-testid="workspace-grid">
         <!-- Left Sidebar: Projects, File Explorer, and Chats -->
         <aside class="sidebar" aria-label="Workspaces and chats">
           <section class="sidebar-section">
@@ -69,8 +79,9 @@
                 class="btn-inline hidden"
                 type="button"
                 data-testid="new-project-chat-btn"
+                title="Start a new independent chat for the active project"
               >
-                + New
+                + New Chat
               </button>
             </div>
             <div id="chat-list" class="item-list" data-testid="chat-list"></div>
@@ -212,8 +223,20 @@
         </main>
 
         <!-- Right Pane: Shared File Preview & Isolated Browser Tabs -->
-        <section class="preview-pane" aria-label="Preview and browser tabs" data-testid="preview-pane">
-          <div id="tab-strip" class="tab-strip" role="tablist" data-testid="tab-strip"></div>
+        <section id="preview-pane" class="preview-pane" aria-label="Preview and browser tabs" data-testid="preview-pane">
+          <div class="preview-pane-header">
+            <div id="tab-strip" class="tab-strip" role="tablist" data-testid="tab-strip"></div>
+            <button
+              id="collapse-preview-pane-btn"
+              class="icon-btn preview-collapse-btn"
+              type="button"
+              data-testid="collapse-preview-pane-btn"
+              aria-label="Hide preview panel"
+              title="Hide preview panel"
+            >
+              &times;
+            </button>
+          </div>
 
           <div id="breadcrumbs-bar" class="breadcrumbs-bar hidden" data-testid="breadcrumbs-bar">
             <nav id="breadcrumbs-nav" class="breadcrumbs-nav" aria-label="File path breadcrumbs"></nav>

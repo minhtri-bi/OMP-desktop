@@ -1698,7 +1698,7 @@ rl.on("close", () => process.exit(0));
     await win.getByTestId("new-project-chat-btn").click();
     await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-b");
     await expect(win.getByTestId("preview-tab-item")).toHaveCount(0);
-    await expect(win.getByTestId("preview-empty")).toBeVisible();
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
 
     const chatBTestId = await win
       .locator('[data-testid^="chat-item-chat-ws-fixture-b-"]')
@@ -2467,6 +2467,206 @@ rl.on("close", () => process.exit(0));
     await expect(win.getByTestId("source-readonly-badge")).toHaveText("Read-only (binary)");
   } finally {
     await app6d.close();
+    fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});
+
+test("Stage 6E: Collapsible right preview pane on demand and multiple independent chats for the same project folder", async () => {
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-6e-"));
+  const userData6e = path.join(stageDir, "user-data");
+  const fixtures6e = path.join(stageDir, "fixtures");
+  fs.mkdirSync(userData6e, { recursive: true });
+  copyDirRecursive(path.resolve(process.cwd(), "tests", "fixtures"), fixtures6e);
+
+  const localServer = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end("<!doctype html><html><head><title>Local 6E</title></head><body><h1>Local 6E OK</h1></body></html>");
+  });
+  await new Promise<void>((resolve) => {
+    localServer.listen(0, "127.0.0.1", () => resolve());
+  });
+  const addr = localServer.address();
+  const localPort = typeof addr === "object" && addr ? addr.port : 0;
+  const localUrl = `http://127.0.0.1:${localPort}/`;
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const app6e = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: fixtures6e,
+      OMP_DESKTOP_USER_DATA: userData6e,
+    },
+  });
+
+  const getVisibleIsolatedViewState = async () =>
+    app6e.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) return { visibleCount: 0, width: 0 };
+      const children = win.contentView.children as Array<{
+        getVisible?: () => boolean;
+        getBounds?: () => { width: number; height: number };
+      }>;
+      const visible = children.filter((c) => typeof c.getVisible === "function" && c.getVisible());
+      return {
+        visibleCount: visible.length,
+        width: visible[0]?.getBounds?.().width ?? 0,
+      };
+    });
+
+  try {
+    const win = await app6e.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Restored Workspace A Chat");
+
+    // 1. Right pane is collapsed by default when 0 tabs are open and chat spans full width
+    await expect(win.getByTestId("workspace-grid")).toHaveClass(/right-pane-collapsed/);
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveText("Preview");
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveAttribute("aria-pressed", "false");
+    const widthsCollapsed = await win.evaluate(() => ({
+      winW: window.innerWidth,
+      chatW: document.querySelector(".chat-pane")?.getBoundingClientRect().width ?? 0,
+    }));
+    expect(widthsCollapsed.chatW).toBeGreaterThan(widthsCollapsed.winW * 0.7);
+
+    // 2. Manual toggle via topbar button & right-pane collapse button
+    await win.getByTestId("toggle-preview-pane-btn").click();
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    await expect(win.getByTestId("preview-empty")).toBeVisible();
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveText("Hide Panel");
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveAttribute("aria-pressed", "true");
+
+    await win.getByTestId("collapse-preview-pane-btn").click();
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveText("Preview");
+
+    // 3. Auto-open when clicking a file and auto-collapse when closing the last tab
+    await win.getByTestId("chat-link-link-source").click();
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveText("Hide Panel (1)");
+
+    await win.locator('#tab-strip .tab-item.active button[aria-label^="Close"]').click();
+    await expect(win.getByTestId("preview-tab-item")).toHaveCount(0);
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveText("Preview");
+
+    // 4. Auto-open on + Terminal and auto-collapse when closing the terminal tab
+    await win.getByTestId("new-terminal-tab-btn").click();
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    await expect(win.getByTestId("terminal-viewer")).toBeVisible();
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveText("Hide Panel (1)");
+
+    await win.locator('#tab-strip .tab-item.active button[aria-label^="Close"]').click();
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+
+    // 5. Auto-open on + Browser Tab (focuses URL input immediately) and toggle hides WebContentsView cleanly
+    await win.getByTestId("new-browser-tab-btn").click();
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    const urlInput = win.getByTestId("browser-url-input");
+    await expect(urlInput).toBeVisible();
+    await expect(urlInput).toBeFocused();
+    await expect(urlInput).toHaveValue(/^https:\/\/www\.google\.com\/?/);
+
+    await urlInput.fill(localUrl);
+    await win.getByTestId("browser-go-btn").click();
+    await expect(urlInput).toHaveValue(localUrl);
+    await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(1);
+
+    // Collapsing via toggle button hides both #preview-pane AND native WebContentsView
+    await win.getByTestId("toggle-preview-pane-btn").click();
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    await expect(win.getByTestId("toggle-preview-pane-btn")).toHaveText("Preview (1)");
+    await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(0);
+
+    // Opening & dismissing Quick Search while collapsed must NOT reopen the pane or leak WebContentsView
+    await win.keyboard.press("Control+k");
+    await expect(win.getByTestId("quick-search-modal")).toBeVisible();
+    await win.keyboard.press("Escape");
+    await expect(win.getByTestId("quick-search-modal")).toBeHidden();
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    expect((await getVisibleIsolatedViewState()).visibleCount).toBe(0);
+
+    // Re-opening via toggle button restores #preview-pane AND WebContentsView with non-zero bounds
+    await win.getByTestId("toggle-preview-pane-btn").click();
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    await expect(win.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+    await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(1);
+    expect((await getVisibleIsolatedViewState()).width).toBeGreaterThan(100);
+
+    // 6. Multiple independent chats for the SAME project folder via both #new-project-chat-btn and per-project + Chat
+    await win.getByTestId("composer-input").fill("Draft in workspace-a Chat 1");
+    await expect(win.getByTestId("new-project-chat-btn")).toBeVisible();
+    await expect(win.getByTestId("new-project-chat-btn")).toBeEnabled();
+    await expect(win.getByTestId("new-project-chat-btn")).toHaveText("+ New Chat");
+
+    // Create Chat 2 for workspace-a via #new-project-chat-btn
+    await win.getByTestId("new-project-chat-btn").click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("workspace-a Chat 2");
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-a");
+    await expect(win.getByTestId("composer-input")).toHaveValue("");
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(0);
+    await win.getByTestId("composer-input").fill("Draft in workspace-a Chat 2");
+
+    // Create Chat 3 for workspace-a via inline per-project + Chat button
+    await win.getByTestId("workspace-new-chat-ws-fixture-a").click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("workspace-a Chat 3");
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-a");
+    await expect(win.getByTestId("composer-input")).toHaveValue("");
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    await win.getByTestId("composer-input").fill("Draft in workspace-a Chat 3");
+
+    // Create two independent chats for workspace-b directly via its inline + Chat button
+    await win.getByTestId("workspace-new-chat-ws-fixture-b").click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("workspace-b Chat");
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-b");
+    await expect(win.getByTestId("explorer-heading")).toHaveText("Explorer · workspace-b");
+
+    await win.getByTestId("workspace-new-chat-ws-fixture-b").click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("workspace-b Chat 2");
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Workspace: workspace-b");
+
+    // Switching back to Chat 1 restores its independent draft AND auto-reopens its browser tab
+    await win.getByTestId("chat-item-chat-restored-workspace-a-001").click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Restored Workspace A Chat");
+    await expect(win.getByTestId("composer-input")).toHaveValue("Draft in workspace-a Chat 1");
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    await expect.poll(async () => (await getVisibleIsolatedViewState()).visibleCount).toBe(1);
+
+    // Verify Chat 2 and Chat 3 kept distinct chatIds, drafts, and persisted to desktop-state.json
+    const chat2Item = win.locator('#chat-list .nav-item', { hasText: "workspace-a Chat 2" });
+    await expect(chat2Item).toHaveCount(1);
+    await chat2Item.click();
+    await expect(win.getByTestId("composer-input")).toHaveValue("Draft in workspace-a Chat 2");
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+
+    const chat3Item = win.locator('#chat-list .nav-item', { hasText: "workspace-a Chat 3" });
+    await expect(chat3Item).toHaveCount(1);
+    await chat3Item.click();
+    await expect(win.getByTestId("composer-input")).toHaveValue("Draft in workspace-a Chat 3");
+
+    const persistedRaw = JSON.parse(
+      fs.readFileSync(path.join(userData6e, "desktop-state.json"), "utf8"),
+    ) as { chats: Array<{ chatId: string; title: string; owningBinding: { kind: string; workspaceId?: string } }> };
+    const wsAChats = persistedRaw.chats.filter(
+      (c) => c.owningBinding.kind === "project" && c.owningBinding.workspaceId === "ws-fixture-a",
+    );
+    const wsBChats = persistedRaw.chats.filter(
+      (c) => c.owningBinding.kind === "project" && c.owningBinding.workspaceId === "ws-fixture-b",
+    );
+    expect(wsAChats.length).toBe(3);
+    expect(new Set(wsAChats.map((c) => c.chatId)).size).toBe(3);
+    expect(wsBChats.length).toBe(2);
+    expect(new Set(wsBChats.map((c) => c.chatId)).size).toBe(2);
+  } finally {
+    await app6e.close();
+    await new Promise<void>((resolve) => localServer.close(() => resolve()));
     fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   }
 });

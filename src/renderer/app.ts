@@ -6,6 +6,7 @@ import {
   getActiveTab,
   getAllOpenTabs,
   queryShellElements,
+  resolveTargetWorkspaceForNewChat,
   type ShellContext,
 } from "./state/shell-state";
 import { handleWorkspaceFsChanged } from "./state/workspace-events";
@@ -33,8 +34,10 @@ import {
   reloadSourceTab,
   revertSourceTab,
   saveSourceTab,
+  setRightPaneOpen,
   switchActiveChat,
   syncActiveIsolatedViewBounds,
+  syncRightPaneLayout,
 } from "./views/preview-pane";
 import { renderConflictBanner, renderToolbar } from "./views/preview-toolbar";
 import { closeQuickSearch, openQuickSearch } from "./views/quick-search";
@@ -47,7 +50,12 @@ import {
   renderSessionControls,
   wireSessionControlActions,
 } from "./views/session-controls";
-import { renderChatList, renderWorkspaces } from "./views/sidebar";
+import {
+  createProjectChat,
+  persistActiveChatDraft,
+  renderChatList,
+  renderWorkspaces,
+} from "./views/sidebar";
 import { SourceEditorController } from "./views/source-editor";
 import { renderTabStrip } from "./views/tab-strip";
 import {
@@ -71,6 +79,27 @@ const els = queryShellElements();
 const pdfController = new PdfPreviewController(els.pdfCanvasEl);
 const sourceEditor = new SourceEditorController(els.sourceViewerEl);
 
+async function runWithAutoOpenRightPane(task: () => Promise<void>): Promise<void> {
+  state.autoOpenRightPaneDepth += 1;
+  try {
+    await task();
+  } finally {
+    state.autoOpenRightPaneDepth -= 1;
+  }
+}
+
+function focusBrowserUrlInput(forceSelect: boolean): void {
+  const urlInput =
+    (document.getElementById("browser-url-input") as HTMLInputElement | null) ??
+    els.previewToolbarEl.querySelector<HTMLInputElement>('[data-testid="browser-url-input"]');
+  if (!urlInput) return;
+  const activeEl = document.activeElement;
+  if (forceSelect || !activeEl || activeEl === document.body || activeEl === els.newBrowserTabBtn) {
+    urlInput.focus();
+    urlInput.select();
+  }
+}
+
 const ctx: ShellContext = {
   api,
   state,
@@ -84,7 +113,8 @@ const ctx: ShellContext = {
   renderChatList: () => renderChatList(ctx),
   renderFileTree: () => renderFileTree(ctx),
   renderGitRail: () => renderGitRail(ctx),
-  openGitDiffTab: (owningBinding, relativePath) => openGitDiffTab(ctx, owningBinding, relativePath),
+  openGitDiffTab: (owningBinding, relativePath) =>
+    runWithAutoOpenRightPane(() => openGitDiffTab(ctx, owningBinding, relativePath)),
   refreshGitDiffTab: (tabKey) => refreshGitDiffTab(ctx, tabKey),
   insertReviewCommentIntoComposer: (commentText) => insertReviewCommentIntoComposer(ctx, commentText),
   renderOnboardingSlot: () => renderOnboardingSlot(ctx),
@@ -94,14 +124,17 @@ const ctx: ShellContext = {
   renderSessionControls: () => renderSessionControls(ctx),
   renderQueuedMessages: () => renderQueuedMessages(ctx),
   renderActiveChat: () => renderActiveChat(ctx),
+  createProjectChat: (workspaceId) => createProjectChat(ctx, workspaceId),
   switchActiveChat: (nextChatId) => switchActiveChat(ctx, nextChatId),
+  syncRightPaneLayout: () => syncRightPaneLayout(ctx),
+  setRightPaneOpen: (open) => setRightPaneOpen(ctx, open),
   openWorktreeModal: () => openWorktreeModal(ctx),
   closeWorktreeModal: (options) => closeWorktreeModal(ctx, options),
   openOmpSetupModal: () => openOmpSetupModal(ctx),
   closeOmpSetupModal: (options) => closeOmpSetupModal(ctx, options),
   openFileReference: (params) => openFileReference(ctx, params),
   openBrowserTab: (initialUrl) => openBrowserTab(ctx, initialUrl),
-  openTerminalTab: () => openTerminalTab(ctx),
+  openTerminalTab: () => runWithAutoOpenRightPane(() => openTerminalTab(ctx)),
   restartTerminalTab: (tabKey) => restartTerminalTab(ctx, tabKey),
   clearTerminalTab: (tabKey) => clearTerminalTab(ctx, tabKey),
   killTerminalTab: (tabKey) => killTerminalTab(ctx, tabKey),
@@ -109,7 +142,7 @@ const ctx: ShellContext = {
   renderBreadcrumbs: (tab) => renderBreadcrumbs(ctx, tab),
   renderToolbar: (tab) => renderToolbar(ctx, tab),
   renderConflictBanner: (tab) => renderConflictBanner(ctx, tab),
-  activateTab: (tabKey) => activateTab(ctx, tabKey),
+  activateTab: (tabKey, options) => activateTab(ctx, tabKey, options),
   closeTab: (tabKey) => closeTab(ctx, tabKey),
   syncActiveIsolatedViewBounds: () => syncActiveIsolatedViewBounds(ctx),
   openQuickSearch: () => openQuickSearch(ctx),
@@ -156,6 +189,14 @@ els.runtimeBadgeEl?.addEventListener("click", () => {
   void ctx.openOmpSetupModal();
 });
 
+els.togglePreviewPaneBtn.addEventListener("click", () => {
+  void ctx.setRightPaneOpen(!state.rightPaneOpen);
+});
+
+els.collapsePreviewPaneBtn.addEventListener("click", () => {
+  void ctx.setRightPaneOpen(false);
+});
+
 window.addEventListener("keydown", (ev) => {
   const key = ev.key.toLowerCase();
   if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && (key === "p" || key === "k")) {
@@ -175,7 +216,7 @@ window.addEventListener("keydown", (ev) => {
     const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + state.openTabs.length) % state.openTabs.length;
     const nextTab = state.openTabs[nextIdx];
     if (nextTab) {
-      void ctx.activateTab(nextTab.tabKey);
+      void ctx.activateTab(nextTab.tabKey, { revealPane: true });
     }
     return;
   }
@@ -189,21 +230,14 @@ window.addEventListener("keydown", (ev) => {
 });
 
 els.openFolderBtn.addEventListener("click", async () => {
-  const current = getActiveChat(state);
-  if (current) {
-    current.composerDraft = els.composerInput.value;
-    await api.syncUiState({
-      draftUpdate: { chatId: current.chatId, draft: current.composerDraft },
-    });
-  }
+  await persistActiveChatDraft(ctx);
   const opened = await api.openFolderDialog();
   if (!opened) return;
   const { workspace: ws, chat } = opened;
   if (!state.workspaces.some((w) => w.workspaceId === ws.workspaceId)) {
     state.workspaces.push(ws);
   }
-  const existingIdx = state.chats.findIndex((c) => c.chatId === chat.chatId);
-  if (existingIdx === -1) {
+  if (!state.chats.some((c) => c.chatId === chat.chatId)) {
     state.chats.push(chat);
   }
   state.activeWorkspaceId = ws.workspaceId;
@@ -214,18 +248,9 @@ els.openFolderBtn.addEventListener("click", async () => {
 });
 
 els.newProjectChatBtn.addEventListener("click", async () => {
-  if (!state.activeWorkspaceId) return;
-  const current = getActiveChat(state);
-  if (current) {
-    current.composerDraft = els.composerInput.value;
-    await api.syncUiState({
-      draftUpdate: { chatId: current.chatId, draft: current.composerDraft },
-    });
-  }
-  const created = await api.createProjectChat(state.activeWorkspaceId);
-  if (!created) return;
-  state.chats.push(created);
-  await ctx.switchActiveChat(created.chatId);
+  const target = resolveTargetWorkspaceForNewChat(state);
+  if (!target) return;
+  await ctx.createProjectChat(target.workspaceId);
 });
 
 els.newTerminalTabBtn.addEventListener("click", async () => {
@@ -233,7 +258,10 @@ els.newTerminalTabBtn.addEventListener("click", async () => {
 });
 
 els.newBrowserTabBtn.addEventListener("click", async () => {
-  await ctx.openBrowserTab("https://example.com");
+  const openPromise = ctx.openBrowserTab();
+  requestAnimationFrame(() => focusBrowserUrlInput(true));
+  await openPromise;
+  focusBrowserUrlInput(false);
 });
 
 els.attachStandaloneBtn.addEventListener("click", async () => {
@@ -419,6 +447,7 @@ async function boot(): Promise<void> {
   ctx.renderWorkspaces();
   ctx.renderChatList();
   ctx.renderActiveChat();
+  ctx.syncRightPaneLayout();
   await ctx.renderFileTree();
   await ctx.renderGitRail();
 

@@ -41,6 +41,51 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.workspace-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.workspace-row:hover {
+  background: var(--bg-hover);
+}
+
+.workspace-row.active {
+  background: var(--bg-surface);
+  box-shadow: 0 1px 2px rgba(28, 27, 24, 0.06);
+}
+
+.workspace-select-btn {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  background: transparent;
+  box-shadow: none;
+}
+
+.workspace-select-btn:hover,
+.workspace-select-btn.active {
+  background: transparent;
+  box-shadow: none;
+}
+
+.workspace-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.workspace-new-chat-btn {
+  flex-shrink: 0;
+  margin-right: 4px;
+  white-space: nowrap;
 }
 
 .nav-item {

@@ -54,8 +54,19 @@ export function renderConflictBanner(ctx: ShellContext, tab: OpenTab | undefined
 
 export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
   const { state, els, api, pdfController } = ctx;
-  els.previewToolbarEl.innerHTML = "";
   els.previewToolbarEl.classList.remove("hidden");
+
+  if (tab.kind === "browser") {
+    // Reuse mounted in-place browser toolbar when supported (#browser-url-input present),
+    // clearing stale non-browser or legacy toolbar DOM otherwise.
+    if (!els.previewToolbarEl.querySelector("#browser-url-input")) {
+      els.previewToolbarEl.innerHTML = "";
+    }
+    renderBrowserToolbar(ctx, tab);
+    return;
+  }
+
+  els.previewToolbarEl.innerHTML = "";
 
   if (tab.kind === "pdf") {
     const navGroup = document.createElement("div");
@@ -426,10 +437,5 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
 
   if (tab.kind === "image" || tab.kind === "spreadsheet" || tab.kind === "docx") {
     renderMediaToolbar(ctx, tab);
-    return;
-  }
-
-  if (tab.kind === "browser") {
-    renderBrowserToolbar(ctx, tab);
   }
 }

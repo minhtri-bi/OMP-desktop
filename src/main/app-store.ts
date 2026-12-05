@@ -115,9 +115,28 @@ export class MainAppStore {
       seq += 1;
       chatId = `chat-${ws.workspaceId}-${seq}`;
     }
+    const targetRoot = normalizeForComparison(ws.workspaceRoot);
+    const existingForWorkspace = Array.from(this.chats.values()).filter(
+      (c) =>
+        c.owningBinding.kind === "project" &&
+        (c.owningBinding.workspaceId === ws.workspaceId ||
+          normalizeForComparison(c.owningBinding.workspaceRoot) === targetRoot),
+    );
+    const usedTitles = new Set(existingForWorkspace.map((c) => c.title.toLowerCase()));
+    let title: string;
+    if (existingForWorkspace.length === 0) {
+      title = `${ws.displayName} Chat`;
+    } else {
+      let chatNumber = existingForWorkspace.length + 1;
+      title = `${ws.displayName} Chat ${chatNumber}`;
+      while (usedTitles.has(title.toLowerCase())) {
+        chatNumber += 1;
+        title = `${ws.displayName} Chat ${chatNumber}`;
+      }
+    }
     const chat: ChatThread = {
       chatId,
-      title: `${ws.displayName} Chat`,
+      title,
       owningBinding: {
         kind: "project",
         workspaceId: ws.workspaceId,

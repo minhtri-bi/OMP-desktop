@@ -26,6 +26,46 @@ import { renderTerminalTab } from "./terminal-pane";
 
 export { reloadSourceTab, revertSourceTab, saveSourceTab };
 
+// Swap to DEFAULT_BROWSER_HOME_URL from ../../shared/localhost-detector once @browser-fixer lands
+const DEFAULT_BROWSER_URL = "https://www.google.com/";
+
+export function syncRightPaneLayout(ctx: ShellContext): void {
+  const { state, els } = ctx;
+  const isOpen = state.rightPaneOpen;
+  const tabCount = state.openTabs.length;
+  els.workspaceGridEl.classList.toggle("right-pane-collapsed", !isOpen);
+  els.previewPaneEl.setAttribute("aria-hidden", String(!isOpen));
+  els.togglePreviewPaneBtn.setAttribute("aria-pressed", String(isOpen));
+  els.togglePreviewPaneBtn.classList.toggle("btn-primary", isOpen);
+  els.togglePreviewPaneBtn.classList.toggle("btn-subtle", !isOpen);
+  const countSuffix = tabCount > 0 ? ` (${tabCount})` : "";
+  els.togglePreviewPaneBtn.textContent = isOpen ? `Hide Panel${countSuffix}` : `Preview${countSuffix}`;
+  els.togglePreviewPaneBtn.title = isOpen
+    ? "Hide preview & browser panel"
+    : tabCount > 0
+      ? `Show preview & browser panel (${tabCount} open tab${tabCount === 1 ? "" : "s"})`
+      : "Show preview & browser panel";
+}
+
+export async function setRightPaneOpen(ctx: ShellContext, open: boolean): Promise<void> {
+  const { state, els, api } = ctx;
+  state.rightPaneOpen = open;
+  if (!open) {
+    ctx.hideSiblingPopover();
+    delete els.isolatedViewHostEl.dataset.viewReady;
+    syncRightPaneLayout(ctx);
+    await api.hideIsolatedViews();
+    return;
+  }
+  syncRightPaneLayout(ctx);
+  const activeTab = getActiveTab(state);
+  if (activeTab && (activeTab.kind === "html-isolated-browser" || activeTab.kind === "browser")) {
+    await ctx.activateTab(activeTab.tabKey);
+  } else if (activeTab) {
+    await ctx.syncActiveIsolatedViewBounds();
+  }
+}
+
 function hideAllPreviewContainers(els: ShellElements): void {
   els.sourceViewerEl.classList.add("hidden");
   els.mediaPreviewEl.classList.add("hidden");
@@ -73,9 +113,11 @@ export async function switchActiveChat(ctx: ShellContext, nextChatId: string): P
     state.openTabsByChatId.set(nextChatId, nextTabs);
   }
   state.openTabs = nextTabs;
-  state.activeTabKey = state.activeTabKeyByChatId.get(nextChatId) ?? null;
+  state.activeTabKey = state.activeTabKeyByChatId.get(nextChatId) ?? state.openTabs[0]?.tabKey ?? null;
+  state.rightPaneOpen = state.openTabs.length > 0;
   ctx.clearError();
   ctx.hideSiblingPopover();
+  ctx.renderWorkspaces();
   ctx.renderChatList();
   ctx.renderActiveChat();
   await ctx.activateTab(state.activeTabKey);
@@ -86,11 +128,15 @@ export async function syncActiveIsolatedViewBounds(ctx: ShellContext): Promise<v
   if (!tab || (tab.kind !== "html-isolated-browser" && tab.kind !== "browser")) {
     return;
   }
-  if (hasVisibleShellOverlay(ctx)) {
+  if (!ctx.state.rightPaneOpen || hasVisibleShellOverlay(ctx)) {
     await ctx.api.hideIsolatedViews();
     return;
   }
   const bounds = getIsolatedHostBounds(ctx);
+  if (bounds.width <= 0 || bounds.height <= 0) {
+    await ctx.api.hideIsolatedViews();
+    return;
+  }
   await ctx.api.setIsolatedViewBounds(tab.tabKey, bounds);
 }
 
@@ -159,7 +205,7 @@ export async function openFileReference(
         ctx.sourceEditor.updateAnchor(existing.tabKey, params.anchor);
       }
     }
-    await ctx.activateTab(existing.tabKey);
+    await ctx.activateTab(existing.tabKey, { revealPane: true });
     return;
   }
 
@@ -224,17 +270,18 @@ export async function openFileReference(
   }
 
   state.openTabs.push(newTab);
-  await ctx.activateTab(newTab.tabKey);
+  await ctx.activateTab(newTab.tabKey, { revealPane: true });
 }
 
-export async function openBrowserTab(ctx: ShellContext, initialUrl = "about:blank"): Promise<void> {
+export async function openBrowserTab(ctx: ShellContext, initialUrl?: string): Promise<void> {
   const { state } = ctx;
   ctx.clearError();
   ctx.hideSiblingPopover();
   state.browserTabCounter += 1;
   const tabKey = `browser:${state.browserTabCounter}`;
-  const normalized = normalizeBrowserUrlInput(initialUrl);
-  const url = /^https?:\/\//i.test(normalized) ? normalized : "https://example.com";
+  const rawTarget = initialUrl && initialUrl.trim() ? initialUrl : DEFAULT_BROWSER_URL;
+  const normalized = normalizeBrowserUrlInput(rawTarget);
+  const url = /^https?:\/\//i.test(normalized) ? normalized : DEFAULT_BROWSER_URL;
   const tab: OpenTab = {
     tabKey,
     kind: "browser",
@@ -244,12 +291,20 @@ export async function openBrowserTab(ctx: ShellContext, initialUrl = "about:blan
     allowExternalNetwork: true,
   };
   state.openTabs.push(tab);
-  await ctx.activateTab(tabKey);
+  await ctx.activateTab(tabKey, { revealPane: true });
 }
 
-export async function activateTab(ctx: ShellContext, tabKey: string | null): Promise<void> {
+export async function activateTab(
+  ctx: ShellContext,
+  tabKey: string | null,
+  options?: { revealPane?: boolean },
+): Promise<void> {
   const { state, els, api, pdfController } = ctx;
   state.activeTabKey = tabKey;
+  if (tabKey !== null && (options?.revealPane || state.autoOpenRightPaneDepth > 0)) {
+    state.rightPaneOpen = true;
+  }
+  syncRightPaneLayout(ctx);
   ctx.renderTabStrip();
 
   const tab = getActiveTab(state);
@@ -257,6 +312,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
     await api.hideIsolatedViews();
     els.breadcrumbsBarEl.classList.add("hidden");
     els.previewToolbarEl.classList.add("hidden");
+    els.previewToolbarEl.replaceChildren();
     ctx.renderConflictBanner(undefined);
     hideAllPreviewContainers(els);
     els.mediaPreviewEl.replaceChildren();
@@ -341,28 +397,52 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
     hideAllPreviewContainers(els);
     delete els.isolatedViewHostEl.dataset.viewReady;
     els.isolatedViewHostEl.classList.remove("hidden");
+    if (!state.rightPaneOpen || hasVisibleShellOverlay(ctx)) {
+      await api.hideIsolatedViews();
+      return;
+    }
     // Wait one layout frame so isolatedViewHostEl has final non-zero bounds
     await new Promise((r) => requestAnimationFrame(() => r(undefined)));
+    if (!state.rightPaneOpen || hasVisibleShellOverlay(ctx) || state.activeTabKey !== tab.tabKey) {
+      await api.hideIsolatedViews();
+      return;
+    }
     const bounds = getIsolatedHostBounds(ctx);
-    const res = await api.openIsolatedView({
-      tabKey: tab.tabKey,
-      kind: tab.kind === "html-isolated-browser" ? "html-preview" : "browser",
-      url: tab.browserUrl ?? "about:blank",
-      workspaceToken: tab.descriptor?.workspaceToken,
-      allowExternalNetwork: tab.allowExternalNetwork ?? false,
-      bounds,
-    });
-    if (!res.ok) {
-      ctx.showError("PREVIEW_BLOCKED", res.error);
-    } else {
-      tab.browserUrl = res.url;
-      tab.browserProfileLabel = res.profileLabel ?? tab.browserProfileLabel;
-      tab.browserProfilePath = res.profilePath ?? tab.browserProfilePath;
-      tab.browserCanGoBack = res.canGoBack ?? tab.browserCanGoBack;
-      tab.browserCanGoForward = res.canGoForward ?? tab.browserCanGoForward;
-      tab.browserDevToolsOpen = res.devToolsOpen ?? tab.browserDevToolsOpen;
-      els.isolatedViewHostEl.dataset.viewReady = "true";
-      if (state.activeTabKey === tab.tabKey) ctx.renderToolbar(tab);
+    if (bounds.width <= 0 || bounds.height <= 0) {
+      await api.hideIsolatedViews();
+      return;
+    }
+    try {
+      const res = await api.openIsolatedView({
+        tabKey: tab.tabKey,
+        kind: tab.kind === "html-isolated-browser" ? "html-preview" : "browser",
+        url: tab.browserUrl ?? DEFAULT_BROWSER_URL,
+        workspaceToken: tab.descriptor?.workspaceToken,
+        allowExternalNetwork: tab.allowExternalNetwork ?? false,
+        bounds,
+      });
+      if (!res.ok) {
+        ctx.showError("PREVIEW_BLOCKED", res.error);
+      } else {
+        tab.browserUrl = res.url;
+        tab.browserProfileLabel = res.profileLabel ?? tab.browserProfileLabel;
+        tab.browserProfilePath = res.profilePath ?? tab.browserProfilePath;
+        tab.browserCanGoBack = res.canGoBack ?? tab.browserCanGoBack;
+        tab.browserCanGoForward = res.canGoForward ?? tab.browserCanGoForward;
+        tab.browserDevToolsOpen = res.devToolsOpen ?? tab.browserDevToolsOpen;
+        if (!state.rightPaneOpen || hasVisibleShellOverlay(ctx) || state.activeTabKey !== tab.tabKey) {
+          await api.hideIsolatedViews();
+          return;
+        }
+        els.isolatedViewHostEl.dataset.viewReady = "true";
+        const supportsInPlace = Boolean(els.previewToolbarEl.querySelector("#browser-url-input"));
+        const legacyInput = els.previewToolbarEl.querySelector<HTMLInputElement>('[data-testid="browser-url-input"]');
+        if (supportsInPlace || !(tab.kind === "browser" && legacyInput && document.activeElement === legacyInput)) {
+          ctx.renderToolbar(tab);
+        }
+      }
+    } catch (err) {
+      ctx.showError("PREVIEW_LOAD_ERROR", err instanceof Error ? err.message : String(err));
     }
   }
 }
@@ -382,10 +462,14 @@ export async function closeTab(ctx: ShellContext, tabKey: string): Promise<void>
   if (removed && (removed.kind === "html-isolated-browser" || removed.kind === "browser")) {
     await api.closeIsolatedView(tabKey);
   }
+  if (state.openTabs.length === 0) {
+    state.rightPaneOpen = false;
+  }
   if (state.activeTabKey === tabKey) {
     const next = state.openTabs[idx] ?? state.openTabs[idx - 1] ?? null;
     await ctx.activateTab(next ? next.tabKey : null);
   } else {
     ctx.renderTabStrip();
+    syncRightPaneLayout(ctx);
   }
 }

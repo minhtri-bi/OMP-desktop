@@ -90,6 +90,10 @@ export interface OpenTab {
 }
 
 export interface ShellElements {
+  workspaceGridEl: HTMLElement;
+  previewPaneEl: HTMLElement;
+  togglePreviewPaneBtn: HTMLButtonElement;
+  collapsePreviewPaneBtn: HTMLButtonElement;
   workspaceListEl: HTMLElement;
   newWorktreeBtn: HTMLButtonElement;
   chatListEl: HTMLElement;
@@ -156,6 +160,8 @@ export interface ShellState {
   activeChatId: string;
   openTabs: OpenTab[];
   activeTabKey: string | null;
+  rightPaneOpen: boolean;
+  autoOpenRightPaneDepth: number;
   openTabsByChatId: Map<string, OpenTab[]>;
   activeTabKeyByChatId: Map<string, string | null>;
   browserTabCounter: number;
@@ -212,7 +218,10 @@ export interface ShellContext {
   renderSessionControls: () => void;
   renderQueuedMessages: () => void;
   renderActiveChat: () => void;
+  createProjectChat: (workspaceId: string) => Promise<void>;
   switchActiveChat: (nextChatId: string) => Promise<void>;
+  syncRightPaneLayout: () => void;
+  setRightPaneOpen: (open: boolean) => Promise<void>;
   openWorktreeModal: () => Promise<void>;
   closeWorktreeModal: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
   openOmpSetupModal: () => Promise<void>;
@@ -227,7 +236,7 @@ export interface ShellContext {
   renderBreadcrumbs: (tab: OpenTab) => void;
   renderToolbar: (tab: OpenTab) => void;
   renderConflictBanner: (tab: OpenTab | undefined) => void;
-  activateTab: (tabKey: string | null) => Promise<void>;
+  activateTab: (tabKey: string | null, options?: { revealPane?: boolean }) => Promise<void>;
   closeTab: (tabKey: string) => Promise<void>;
   syncActiveIsolatedViewBounds: () => Promise<void>;
   openQuickSearch: () => Promise<void>;
@@ -250,6 +259,8 @@ export function createShellState(): ShellState {
     activeChatId: "",
     openTabs: [],
     activeTabKey: null,
+    rightPaneOpen: false,
+    autoOpenRightPaneDepth: 0,
     openTabsByChatId: new Map<string, OpenTab[]>(),
     activeTabKeyByChatId: new Map<string, string | null>(),
     browserTabCounter: 0,
@@ -270,6 +281,10 @@ export function createShellState(): ShellState {
 
 export function queryShellElements(): ShellElements {
   return {
+    workspaceGridEl: document.getElementById("workspace-grid")!,
+    previewPaneEl: document.getElementById("preview-pane")!,
+    togglePreviewPaneBtn: document.getElementById("toggle-preview-pane-btn") as HTMLButtonElement,
+    collapsePreviewPaneBtn: document.getElementById("collapse-preview-pane-btn") as HTMLButtonElement,
     workspaceListEl: document.getElementById("workspace-list")!,
     newWorktreeBtn: document.getElementById("new-worktree-btn") as HTMLButtonElement,
     chatListEl: document.getElementById("chat-list")!,
@@ -360,4 +375,25 @@ export function getActiveWorkspace(state: ShellState): WorkspaceDescriptor | und
 
 export function getActiveTab(state: ShellState): OpenTab | undefined {
   return state.openTabs.find((t) => t.tabKey === state.activeTabKey);
+}
+
+export function resolveTargetWorkspaceForNewChat(state: ShellState): WorkspaceDescriptor | null {
+  const activeWs = getActiveWorkspace(state);
+  if (activeWs) {
+    return activeWs;
+  }
+  const activeChat = getActiveChat(state);
+  if (activeChat && activeChat.owningBinding.kind === "project") {
+    const binding = activeChat.owningBinding;
+    const bound = state.workspaces.find((w) => w.workspaceId === binding.workspaceId);
+    if (bound) {
+      return bound;
+    }
+    return {
+      workspaceId: binding.workspaceId,
+      workspaceRoot: binding.workspaceRoot,
+      displayName: binding.workspaceDisplayName,
+    };
+  }
+  return null;
 }
