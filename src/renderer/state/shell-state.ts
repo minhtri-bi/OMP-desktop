@@ -59,6 +59,7 @@ export interface OpenTab {
 
 export interface ShellElements {
   workspaceListEl: HTMLElement;
+  newWorktreeBtn: HTMLButtonElement;
   chatListEl: HTMLElement;
   newProjectChatBtn: HTMLButtonElement;
   explorerHeadingEl: HTMLElement;
@@ -109,6 +110,7 @@ export interface ShellElements {
   newBrowserTabBtn: HTMLElement;
   quickSearchModalEl: HTMLElement;
   scopedFolderModalEl: HTMLElement;
+  worktreeModalEl: HTMLElement;
   runtimeBadgeEl: HTMLElement | null;
 }
 
@@ -119,6 +121,8 @@ export interface ShellState {
   activeChatId: string;
   openTabs: OpenTab[];
   activeTabKey: string | null;
+  openTabsByChatId: Map<string, OpenTab[]>;
+  activeTabKeyByChatId: Map<string, string | null>;
   browserTabCounter: number;
   expandedDirsByWorkspace: Map<string, Set<string>>;
   revealedTreePath: string | null;
@@ -172,6 +176,9 @@ export interface ShellContext {
   renderSessionControls: () => void;
   renderQueuedMessages: () => void;
   renderActiveChat: () => void;
+  switchActiveChat: (nextChatId: string) => Promise<void>;
+  openWorktreeModal: () => Promise<void>;
+  closeWorktreeModal: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
   openFileReference: (params: OpenFileReferenceParams) => Promise<void>;
   openBrowserTab: (initialUrl?: string) => Promise<void>;
   openTerminalTab: () => Promise<void>;
@@ -205,6 +212,8 @@ export function createShellState(): ShellState {
     activeChatId: "",
     openTabs: [],
     activeTabKey: null,
+    openTabsByChatId: new Map<string, OpenTab[]>(),
+    activeTabKeyByChatId: new Map<string, string | null>(),
     browserTabCounter: 0,
     expandedDirsByWorkspace: new Map<string, Set<string>>(),
     revealedTreePath: null,
@@ -223,6 +232,7 @@ export function createShellState(): ShellState {
 export function queryShellElements(): ShellElements {
   return {
     workspaceListEl: document.getElementById("workspace-list")!,
+    newWorktreeBtn: document.getElementById("new-worktree-btn") as HTMLButtonElement,
     chatListEl: document.getElementById("chat-list")!,
     newProjectChatBtn: document.getElementById("new-project-chat-btn") as HTMLButtonElement,
     explorerHeadingEl: document.getElementById("explorer-heading")!,
@@ -273,8 +283,29 @@ export function queryShellElements(): ShellElements {
     newBrowserTabBtn: document.getElementById("new-browser-tab-btn")!,
     quickSearchModalEl: document.getElementById("quick-search-modal")!,
     scopedFolderModalEl: document.getElementById("scoped-folder-modal")!,
+    worktreeModalEl: document.getElementById("worktree-modal")!,
     runtimeBadgeEl: document.getElementById("runtime-badge"),
   };
+}
+
+export function getAllOpenTabs(state: ShellState): OpenTab[] {
+  const seen = new Set<OpenTab>();
+  const all: OpenTab[] = [];
+  for (const tab of state.openTabs) {
+    if (!seen.has(tab)) {
+      seen.add(tab);
+      all.push(tab);
+    }
+  }
+  for (const bucket of state.openTabsByChatId.values()) {
+    for (const tab of bucket) {
+      if (!seen.has(tab)) {
+        seen.add(tab);
+        all.push(tab);
+      }
+    }
+  }
+  return all;
 }
 
 export function getActiveChat(state: ShellState): ChatThread | undefined {

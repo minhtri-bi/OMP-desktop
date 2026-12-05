@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type {
   ChatMessage,
   ChatWorkspaceBinding,
+  CreateWorktreeRequest,
   DesktopBridgeApi,
   MessageFileLinkRequest,
   OmpAdapterEvent,
@@ -25,6 +26,8 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:get-workspace-git-status", workspaceId),
   getWorkspaceGitDiff: (workspaceId: string, relativePath: string) =>
     ipcRenderer.invoke("omp-desktop:get-workspace-git-diff", workspaceId, relativePath),
+  createWorkspaceWorktree: (request: CreateWorktreeRequest) =>
+    ipcRenderer.invoke("omp-desktop:create-workspace-worktree", request),
   createTerminalSession: (workspaceId: string, cols?: number, rows?: number) =>
     ipcRenderer.invoke("omp-desktop:terminal-create", workspaceId, cols, rows),
   writeTerminalInput: (sessionId: string, data: string) =>

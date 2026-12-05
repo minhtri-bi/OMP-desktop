@@ -2,6 +2,7 @@ import type { TerminalExitEvent, TerminalOutputEvent } from "../../shared/contra
 import { parseAnsiText } from "../../shared/terminal-ansi";
 import {
   getActiveChat,
+  getAllOpenTabs,
   type OpenTab,
   type ShellContext,
   type TerminalScrollbackLine,
@@ -165,7 +166,7 @@ export async function killTerminalTab(ctx: ShellContext, tabKey: string): Promis
 }
 
 export function handleTerminalOutput(ctx: ShellContext, event: TerminalOutputEvent): void {
-  const tab = ctx.state.openTabs.find(
+  const tab = getAllOpenTabs(ctx.state).find(
     (t) => t.kind === "terminal" && t.terminalSessionId === event.sessionId,
   );
   if (!tab) return;
@@ -182,7 +183,7 @@ export function handleTerminalOutput(ctx: ShellContext, event: TerminalOutputEve
 }
 
 export function handleTerminalExit(ctx: ShellContext, event: TerminalExitEvent): void {
-  const tab = ctx.state.openTabs.find(
+  const tab = getAllOpenTabs(ctx.state).find(
     (t) => t.kind === "terminal" && t.terminalSessionId === event.sessionId,
   );
   if (!tab) return;

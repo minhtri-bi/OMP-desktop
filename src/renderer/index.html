@@ -42,6 +42,15 @@
           <section class="sidebar-section">
             <div class="section-header">
               <h2>Projects</h2>
+              <button
+                id="new-worktree-btn"
+                class="btn-inline hidden"
+                type="button"
+                data-testid="new-worktree-btn"
+                title="Create isolated .worktrees/ project session"
+              >
+                + Worktree
+              </button>
             </div>
             <div id="workspace-list" class="item-list" data-testid="workspace-list"></div>
           </section>
@@ -243,6 +252,15 @@
         aria-modal="true"
         aria-label="Scoped workspace folder"
         data-testid="scoped-folder-modal"
+      ></div>
+
+      <div
+        id="worktree-modal"
+        class="overlay-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Create Git worktree session"
+        data-testid="worktree-modal"
       ></div>
     </div>
 

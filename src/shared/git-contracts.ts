@@ -80,3 +80,17 @@ export interface TerminalExitEvent {
   exitCode: number | null;
   signal: string | null;
 }
+
+export interface CreateWorktreeRequest {
+  workspaceId: string;
+  name: string;
+  branchName?: string;
+}
+
+export type CreateWorktreeErrorCode =
+  | "OUT_OF_WORKSPACE"
+  | "NOT_GIT_REPO"
+  | "INVALID_NAME"
+  | "ALREADY_EXISTS"
+  | "UNBORN_HEAD"
+  | "GIT_FAILED";

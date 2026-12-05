@@ -3,10 +3,15 @@ import { getActiveChat, type ShellContext } from "../state/shell-state";
 export function renderWorkspaces(ctx: ShellContext): void {
   const { state, els, api } = ctx;
   els.workspaceListEl.innerHTML = "";
-  if (state.activeWorkspaceId && state.workspaces.some((w) => w.workspaceId === state.activeWorkspaceId)) {
+  const hasActiveWorkspace = Boolean(
+    state.activeWorkspaceId && state.workspaces.some((w) => w.workspaceId === state.activeWorkspaceId),
+  );
+  if (hasActiveWorkspace) {
     els.newProjectChatBtn.classList.remove("hidden");
+    els.newWorktreeBtn.classList.remove("hidden");
   } else {
     els.newProjectChatBtn.classList.add("hidden");
+    els.newWorktreeBtn.classList.add("hidden");
   }
   for (const ws of state.workspaces) {
     const btn = document.createElement("button");
@@ -42,19 +47,36 @@ export function renderChatList(ctx: ShellContext): void {
     btn.className = `nav-item${chat.chatId === state.activeChatId ? " active" : ""}`;
     btn.dataset.testid = `chat-item-${chat.chatId}`;
 
+    const labelWrap = document.createElement("span");
+    labelWrap.className = "chat-item-label-group";
+
     const label = document.createElement("span");
+    label.className = "chat-item-title";
     label.textContent = chat.title;
 
+    const scopeSub = document.createElement("span");
+    scopeSub.className = "nav-item-meta";
+    scopeSub.textContent =
+      chat.owningBinding.kind === "project"
+        ? chat.owningBinding.workspaceDisplayName
+        : "standalone";
+    labelWrap.append(label, scopeSub);
+
     const pendingCount = state.pendingDialogsByChatId.get(chat.chatId)?.length ?? 0;
-    const meta = document.createElement("span");
-    meta.className = pendingCount > 0 ? "nav-item-meta pending-pill" : "nav-item-meta";
-    meta.textContent =
-      pendingCount > 0
-        ? `approval (${pendingCount})`
-        : chat.owningBinding.kind === "project"
-          ? chat.owningBinding.workspaceDisplayName
-          : "standalone";
-    btn.append(label, meta);
+    const isStreaming = state.turnActiveChats.has(chat.chatId);
+    const statusKind = pendingCount > 0 ? "approval" : isStreaming ? "streaming" : "idle";
+    const statusPill = document.createElement("span");
+    statusPill.className = `chat-status-pill status-pill-${statusKind}`;
+    statusPill.dataset.testid = `chat-status-${chat.chatId}`;
+    statusPill.dataset.chatStatus = statusKind;
+    statusPill.textContent =
+      statusKind === "approval"
+        ? `Approval (${pendingCount})`
+        : statusKind === "streaming"
+          ? "Streaming"
+          : "Idle";
+
+    btn.append(labelWrap, statusPill);
 
     btn.addEventListener("click", () => {
       const current = getActiveChat(state);
@@ -67,10 +89,7 @@ export function renderChatList(ctx: ShellContext): void {
       } else {
         void api.syncUiState({ activeChatId: chat.chatId });
       }
-      state.activeChatId = chat.chatId;
-      ctx.clearError();
-      ctx.renderChatList();
-      ctx.renderActiveChat();
+      void ctx.switchActiveChat(chat.chatId);
     });
     els.chatListEl.append(btn);
   }

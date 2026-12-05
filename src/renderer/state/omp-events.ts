@@ -53,11 +53,15 @@ export function handleIncomingOmpEvent(
     if (event.state.queuedMessages) {
       state.queuedMessagesByChatId.set(chatId, event.state.queuedMessages);
     }
+    const wasActive = state.turnActiveChats.has(chatId);
     if (event.state.isStreaming) {
       state.turnActiveChats.add(chatId);
     } else if (event.state.isSettled) {
       state.turnActiveChats.delete(chatId);
       state.streamingTextByChatId.delete(chatId);
+    }
+    if (wasActive !== state.turnActiveChats.has(chatId)) {
+      ctx.renderChatList();
     }
     if (chatId === state.activeChatId) {
       ctx.renderSessionControls();
@@ -90,7 +94,11 @@ export function handleIncomingOmpEvent(
   }
 
   if (event.type === "message_update") {
+    const wasActive = state.turnActiveChats.has(chatId);
     state.turnActiveChats.add(chatId);
+    if (!wasActive) {
+      ctx.renderChatList();
+    }
     const prev = state.streamingTextByChatId.get(chatId) ?? "";
     const next = extractStreamingUpdateText(event.payload, prev);
     if (next !== null) {
@@ -116,9 +124,9 @@ export function handleIncomingOmpEvent(
     state.turnActiveChats.delete(chatId);
     if (event.status === "aborted" && state.pendingDialogsByChatId.has(chatId)) {
       state.pendingDialogsByChatId.delete(chatId);
-      ctx.renderChatList();
       ctx.renderChatDialogs();
     }
+    ctx.renderChatList();
     if (chatId === state.activeChatId) {
       ctx.syncStreamingCardInTranscript();
       ctx.syncComposerStreamingControls();
@@ -132,6 +140,7 @@ export function handleIncomingOmpEvent(
   if (event.type === "session_settled") {
     state.streamingTextByChatId.delete(chatId);
     state.turnActiveChats.delete(chatId);
+    ctx.renderChatList();
     if (chatId === state.activeChatId) {
       ctx.syncStreamingCardInTranscript();
       ctx.syncComposerStreamingControls();

@@ -1,5 +1,5 @@
 import type { WorkspaceFsChangeEvent } from "../../shared/contracts";
-import { getActiveChat, getActiveTab, type OpenTab, type ShellContext } from "./shell-state";
+import { getActiveChat, getActiveTab, getAllOpenTabs, type OpenTab, type ShellContext } from "./shell-state";
 
 const SELF_SAVE_VERIFY_WINDOW_MS = 2_000;
 const MTIME_EPSILON_MS = 0.001;
@@ -34,7 +34,7 @@ async function verifyExternalChangeAfterRecentSave(
   }
   try {
     const fresh = await ctx.api.readSourceFile(tab.descriptor.canonicalPath, tab.owningBinding);
-    if (!ctx.state.openTabs.includes(tab) || !tab.sourceData) {
+    if (!getAllOpenTabs(ctx.state).includes(tab) || !tab.sourceData) {
       return;
     }
     const hashDiffers =
@@ -50,16 +50,20 @@ async function verifyExternalChangeAfterRecentSave(
     if (hashDiffers || mtimeDiffers) {
       if (!tab.externallyModified) {
         tab.externallyModified = true;
-        ctx.renderTabStrip();
+        if (ctx.state.openTabs.includes(tab)) {
+          ctx.renderTabStrip();
+        }
         if (ctx.state.activeTabKey === tab.tabKey) {
           ctx.renderToolbar(tab);
         }
       }
     }
   } catch {
-    if (ctx.state.openTabs.includes(tab) && !tab.externallyModified) {
+    if (getAllOpenTabs(ctx.state).includes(tab) && !tab.externallyModified) {
       tab.externallyModified = true;
-      ctx.renderTabStrip();
+      if (ctx.state.openTabs.includes(tab)) {
+        ctx.renderTabStrip();
+      }
       if (ctx.state.activeTabKey === tab.tabKey) {
         ctx.renderToolbar(tab);
       }
@@ -88,7 +92,7 @@ export function handleWorkspaceFsChanged(
   let activeTabMarked = false;
   const now = Date.now();
 
-  for (const tab of state.openTabs) {
+  for (const tab of getAllOpenTabs(state)) {
     if (
       tab.kind !== "source" ||
       !tab.descriptor ||
@@ -105,7 +109,9 @@ export function handleWorkspaceFsChanged(
       }
       if (!tab.externallyModified) {
         tab.externallyModified = true;
-        anyTabMarked = true;
+        if (state.openTabs.includes(tab)) {
+          anyTabMarked = true;
+        }
       }
       if (tab.tabKey === state.activeTabKey) {
         activeTabMarked = true;
