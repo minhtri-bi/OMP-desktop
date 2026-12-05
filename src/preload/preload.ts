@@ -19,6 +19,10 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:list-directory", workspaceRoot, relativeDir),
   searchWorkspaceFiles: (workspaceId: string, query: string, limit?: number) =>
     ipcRenderer.invoke("omp-desktop:search-workspace-files", workspaceId, query, limit),
+  getWorkspaceGitStatus: (workspaceId: string) =>
+    ipcRenderer.invoke("omp-desktop:get-workspace-git-status", workspaceId),
+  getWorkspaceGitDiff: (workspaceId: string, relativePath: string) =>
+    ipcRenderer.invoke("omp-desktop:get-workspace-git-diff", workspaceId, relativePath),
   resolveAndOpenLink: (request: MessageFileLinkRequest) =>
     ipcRenderer.invoke("omp-desktop:resolve-link", request),
   readSourceFile: (canonicalPath: string, owningBinding: ChatWorkspaceBinding) =>

@@ -3,6 +3,7 @@ import path from "node:path";
 import { app, BrowserWindow } from "electron";
 import type { ChatMessage, OmpAdapterEvent, WorkspaceFsChangeEvent } from "../shared/contracts";
 import { MainAppStore } from "./app-store";
+import { registerGitIpcHandlers } from "./ipc/git-ipc";
 import { registerOmpIpcHandlers } from "./ipc/omp-ipc";
 import { registerPreviewIpcHandlers } from "./ipc/preview-ipc";
 import { registerWorkspaceIpcHandlers } from "./ipc/workspace-ipc";
@@ -69,6 +70,9 @@ function registerIpcHandlers(): void {
   });
   registerOmpIpcHandlers({
     sessionRegistry,
+  });
+  registerGitIpcHandlers({
+    store,
   });
 }
 

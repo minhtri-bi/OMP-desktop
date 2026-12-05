@@ -58,6 +58,24 @@
             <div id="chat-list" class="item-list" data-testid="chat-list"></div>
           </section>
 
+          <section id="git-rail-section" class="sidebar-section git-rail-section" data-testid="git-rail-section">
+            <div class="section-header">
+              <h2 id="git-rail-heading" data-testid="git-rail-heading">Changes</h2>
+              <div class="git-rail-header-actions">
+                <span id="git-changes-count" class="nav-item-meta" data-testid="git-changes-count"></span>
+                <button
+                  id="git-refresh-btn"
+                  class="btn-inline hidden"
+                  type="button"
+                  data-testid="git-refresh-btn"
+                >
+                  Refresh
+                </button>
+              </div>
+            </div>
+            <div id="git-changes-list" class="git-changes-list" data-testid="git-changes-list"></div>
+          </section>
+
           <section class="sidebar-section sidebar-section-grow">
             <div class="section-header">
               <h2 id="explorer-heading" data-testid="explorer-heading">Explorer</h2>
@@ -153,6 +171,8 @@
             ></div>
 
             <div id="source-viewer" class="source-viewer hidden" data-testid="source-viewer"></div>
+
+            <div id="git-diff-viewer" class="git-diff-viewer hidden" data-testid="git-diff-viewer"></div>
 
             <div id="pdf-viewer" class="pdf-viewer hidden" data-testid="pdf-viewer">
               <div class="pdf-canvas-wrap">

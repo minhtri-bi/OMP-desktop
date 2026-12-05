@@ -1,5 +1,5 @@
 import type { WorkspaceFsChangeEvent } from "../../shared/contracts";
-import { getActiveTab, type OpenTab, type ShellContext } from "./shell-state";
+import { getActiveChat, getActiveTab, type OpenTab, type ShellContext } from "./shell-state";
 
 const SELF_SAVE_VERIFY_WINDOW_MS = 2_000;
 const MTIME_EPSILON_MS = 0.001;
@@ -75,6 +75,13 @@ export function handleWorkspaceFsChanged(
 
   if (state.activeWorkspaceId === event.workspaceId) {
     void ctx.renderFileTree();
+  }
+  const activeChat = getActiveChat(state);
+  if (
+    activeChat?.owningBinding.kind === "project" &&
+    activeChat.owningBinding.workspaceId === event.workspaceId
+  ) {
+    void ctx.renderGitRail();
   }
 
   let anyTabMarked = false;

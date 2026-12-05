@@ -203,6 +203,69 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
     return;
   }
 
+  if (tab.kind === "git-diff") {
+    const diff = tab.gitDiffData;
+    const left = document.createElement("div");
+    left.className = "toolbar-group";
+
+    const pathLabel = document.createElement("span");
+    pathLabel.className = "toolbar-label";
+    pathLabel.dataset.testid = "git-diff-meta";
+    pathLabel.textContent = diff
+      ? `${diff.workspaceDisplayName} / ${diff.relativePath} · ${diff.status}`
+      : tab.title;
+
+    const stats = document.createElement("span");
+    stats.className = "diff-stats-pill";
+    stats.dataset.testid = "git-diff-stats";
+    stats.textContent = diff ? `+${diff.additions} -${diff.deletions}` : "";
+    left.append(pathLabel, stats);
+
+    const right = document.createElement("div");
+    right.className = "toolbar-group";
+
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.className = "btn btn-subtle";
+    refreshBtn.dataset.testid = "git-diff-refresh-btn";
+    refreshBtn.textContent = "Refresh";
+    refreshBtn.addEventListener("click", () => {
+      void ctx.refreshGitDiffTab(tab.tabKey);
+    });
+
+    const commentFileBtn = document.createElement("button");
+    commentFileBtn.type = "button";
+    commentFileBtn.className = "btn btn-subtle";
+    commentFileBtn.dataset.testid = "git-diff-comment-file-btn";
+    commentFileBtn.textContent = "Comment on File";
+    commentFileBtn.addEventListener("click", () => {
+      if (!diff) return;
+      ctx.insertReviewCommentIntoComposer(`Review changes in \`${diff.relativePath}\`:\n`);
+    });
+
+    const openEditorBtn = document.createElement("button");
+    openEditorBtn.type = "button";
+    openEditorBtn.className = "btn btn-subtle";
+    openEditorBtn.dataset.testid = "git-diff-open-editor-btn";
+    openEditorBtn.textContent = "Open in Editor";
+    openEditorBtn.disabled = !diff || diff.status === "deleted" || !tab.owningBinding;
+    openEditorBtn.addEventListener("click", () => {
+      if (!diff || !tab.owningBinding) return;
+      void ctx.openFileReference({
+        chatId: state.activeChatId,
+        messageId: "git-diff",
+        isRestoredMessage: false,
+        owningBinding: tab.owningBinding,
+        rawTarget: diff.relativePath,
+        preferSourceView: true,
+      });
+    });
+
+    right.append(refreshBtn, commentFileBtn, openEditorBtn);
+    els.previewToolbarEl.append(left, right);
+    return;
+  }
+
   if (tab.kind === "html-isolated-browser") {
     const left = document.createElement("div");
     left.className = "toolbar-group";

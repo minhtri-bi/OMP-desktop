@@ -265,6 +265,55 @@ export interface WorkspaceFsChangeEvent {
   changedRelativePaths: string[];
 }
 
+export type GitFileStatusKind = "modified" | "added" | "deleted" | "renamed" | "untracked";
+
+export interface WorkspaceGitChangedFile {
+  relativePath: string;
+  previousPath?: string;
+  status: GitFileStatusKind;
+  statusCode: string;
+  staged: boolean;
+  unstaged: boolean;
+}
+
+export interface WorkspaceGitStatus {
+  workspaceId: string;
+  workspaceDisplayName: string;
+  isGitRepo: boolean;
+  branch: string | null;
+  entries: WorkspaceGitChangedFile[];
+  truncated: boolean;
+}
+
+export interface GitDiffLine {
+  kind: "context" | "add" | "del" | "meta";
+  oldLine: number | null;
+  newLine: number | null;
+  text: string;
+}
+
+export interface GitDiffHunk {
+  header: string;
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: GitDiffLine[];
+}
+
+export interface WorkspaceGitDiff {
+  workspaceId: string;
+  workspaceDisplayName: string;
+  relativePath: string;
+  status: GitFileStatusKind | "clean";
+  isBinary: boolean;
+  truncated: boolean;
+  additions: number;
+  deletions: number;
+  hunks: GitDiffHunk[];
+  error?: string;
+}
+
 export interface WorkspaceDescriptor {
   workspaceId: string;
   workspaceRoot: string;
@@ -330,6 +379,8 @@ export interface DesktopBridgeApi {
   createProjectChat(workspaceId: string): Promise<ChatThread | null>;
   listDirectory(workspaceRoot: string, relativeDir: string): Promise<FolderEntry[]>;
   searchWorkspaceFiles(workspaceId: string, query: string, limit?: number): Promise<WorkspaceSearchResult | null>;
+  getWorkspaceGitStatus(workspaceId: string): Promise<WorkspaceGitStatus | null>;
+  getWorkspaceGitDiff(workspaceId: string, relativePath: string): Promise<WorkspaceGitDiff | null>;
   resolveAndOpenLink(request: MessageFileLinkRequest): Promise<PathResolutionResult>;
   readSourceFile(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<SourceFileContent>;
   writeSourceFile(request: WriteSourceFileRequest): Promise<WriteSourceFileResult>;
