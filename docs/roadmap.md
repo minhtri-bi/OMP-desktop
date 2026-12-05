@@ -1,6 +1,6 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #10) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #11) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
@@ -17,7 +17,7 @@ flowchart LR
     S0["Stages 0-2\nHarness, ADRs, MVP,\nLive OMP (PR #1-#6) ✅"]
     S25A["Stage 2.5A\nHarness v2.1 Sensors\n& Devin Gate ✅"]
     S25B["Stage 2.5B\nShell Modularization\n(PR #7) ✅"]
-    S3["Stage 3\nWorkspace Dev Loop\n(3A/3B ✅, 3C Active) 🔜"]
+    S3["Stage 3\nWorkspace Dev Loop\n(3A-3C ✅, 3D Active) 🔜"]
     S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees"]
     S5["Stage 5\nVisible Browser Pro &\nNative Host Tools"]
     S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
@@ -39,6 +39,7 @@ flowchart LR
 | **Stage 2.5B — Modular Shell Refactor & CSS Bundling** | PR #7 (`aec806c`) | Split all 6 legacy `> 500`-line TypeScript modules (`app.ts`, `main.ts`, `omp-adapter.ts`, `path-resolver.ts`, `dialog-cards.ts`, `link-parser.ts`) into 36 cohesive modules (`<= 485` lines max), emptied `LEGACY_LINE_CAPS` in [`scripts/check-arch.mjs`](../scripts/check-arch.mjs), and split `src/renderer/styles.css` into modular partials bundled via `esbuild` in [`scripts/build.mjs`](../scripts/build.mjs) with zero regressions. |
 | **Stage 3 / Slice 3A — Quick File Search, Watcher & Cross-Project Folder Links** | PR #8 (`95b63a8`), PR #9 (`9bf4e6e`) | Resolved cross-project folder-link UX in [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md), froze [`docs/contracts/workspace-editor-and-diff.md`](contracts/workspace-editor-and-diff.md), shipped `Ctrl+P` Quick File Search (including `WebContentsView` focus interception & airspace restore), recursive workspace `FSWatcher` with live Explorer sync and non-destructive `Changed on disk` reload, scoped cross-project folder popover, and hardened TOCTOU/allowlist containment. |
 | **Stage 3 / Slice 3B — CodeMirror 6 Code Editor, Atomic Save & Conflict Resolution** | PR #10 (`2cd194d`) | Upgraded source preview to CodeMirror 6 with syntax highlighting, per-tab cached `EditorState` & CRLF/LF preservation, `Ctrl+S` Save / Revert, validated Main-process atomic `.tmp` writes (`omp-desktop:write-source`) with `mtimeMs` + SHA-256 `contentHash` conflict detection (`Reload from Disk` / `Overwrite Disk`), read-only standalone/truncated guards, and `ACC-09` unit + Electron E2E tests. |
+| **Stage 3 / Slice 3C — Git Changed-Files Review Rail & Inline Diff** | PR #11 (`94058b9`) | Added read-only Main Git service (`execFile("git")` with `--`, `GIT_CEILING_DIRECTORIES`, `GIT_OPTIONAL_LOCKS=0`, `-z` status, `512 KiB` diff cap), owning-chat `Changes` sidebar rail (`ACC-10`, isolated from Explorer workspace switching & disabled in standalone chats), declarative zero-`innerHTML` inline diff tabs, composer-only review comment insertion (`ACC-08`), and unit + Electron E2E coverage. |
 
 ---
 
@@ -48,12 +49,12 @@ flowchart LR
 - **Goal:** Complete the *Ask → Inspect → Edit → Diff → Run → Review* workspace cycle without compromising workspace containment or process isolation.
 - **Contracts:**
   - [`docs/contracts/workspace-editor-and-diff.md`](contracts/workspace-editor-and-diff.md) *(Frozen v1.0)*: workspace-contained search & file watching, validated workspace-contained saves, atomic writes, external modification conflict detection (when OMP edits an open file), and read-only Git status/diff inspection.
-  - `docs/contracts/terminal-pty.md` *(Freeze before Slice 3D)*: Windows ConPTY lifecycle bound to the same Win32 Job Object supervisor, locked to the selected project workspace root, and disabled in standalone chats.
+  - [`docs/contracts/terminal-pty.md`](contracts/terminal-pty.md) *(Frozen v1.0)*: Windows supervised terminal lifecycle bound to the same Win32 Job Object supervisor, locked to the selected project workspace root, and disabled in standalone chats.
 - **Independent worktree slices:**
   1. **Slice 3A — Quick File Search (`Ctrl+P`), File Watcher & Cross-Project Folder-Link Resolution *(DONE — PR #8 `95b63a8`, PR #9 `9bf4e6e`)*:** Closed the remaining open UX item in [`docs/decisions/workspace-ux.md`](decisions/workspace-ux.md) and shipped workspace-scoped file search, live file watching, and cross-project scoped folder popovers.
   2. **Slice 3B — Code Editor (CodeMirror 6) in Shared Tab Strip *(DONE — PR #10 `2cd194d`)*:** Upgraded the source viewer to an editable CodeMirror 6 buffer with syntax highlighting, Save/Revert, atomic workspace writes, external change conflict banner, and preserved case-insensitive tab deduplication (`ACC-02`).
-  3. **Slice 3C — Git Changed-Files Review Rail & Inline Diff *(Active Slice — `work/stage3c-git-diff`)*:** Show working-tree changed files scoped to the owning workspace, inspect inline hunks, and send targeted review comments into the chat composer.
-  4. **Slice 3D — Integrated Windows Terminal (ConPTY):** Project-scoped terminal tab/drawer supervised under the Win32 Job Object.
+  3. **Slice 3C — Git Changed-Files Review Rail & Inline Diff *(DONE — PR #11 `94058b9`)*:** Shipped working-tree changed files scoped to the owning workspace, inline hunks, and targeted composer review comments (`ACC-10`).
+  4. **Slice 3D — Integrated Windows Terminal *(Active Slice — `work/stage3d-terminal`)*:** Project-scoped terminal tab supervised under the Win32 Job Object (`ACC-11`).
 - **New acceptance tests:**
   - `ACC-09`: Editor save stays inside canonical workspace root (rejects symlink/path escapes) and surfaces external disk edits from OMP cleanly.
   - `ACC-10`: Git diff rail reflects Workspace A changes even when sidebar switches to Workspace B; standalone chat exposes zero Git repository state.
