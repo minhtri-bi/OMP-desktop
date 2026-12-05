@@ -29,8 +29,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $ompPath = Join-Path $env:RUNNER_TEMP 'omp.exe'
-          $url = 'https://github.com/can1357/oh-my-pi/releases/download/v19.1.1/omp-windows-x64.exe'
-          $expectedHash = '4e18f472975bb87f9b1992f1d5981b9a1403fd559cdb3eb96f1f1a7d709096ef'
+          $url = 'https://github.com/can1357/oh-my-pi/releases/download/v19.4.4/omp-windows-x64.exe'
+          $expectedHash = '1d45dcd283fb75bff3582f1d7b0bfc3a9ceaa8da67a8ca3c8999342e3a1dfd78'
           curl.exe --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 --retry-delay 2 --output $ompPath $url
           if ($LASTEXITCODE -ne 0) { throw "OMP download failed with exit code $LASTEXITCODE." }
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath $ompPath).Hash -ine $expectedHash) {

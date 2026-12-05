@@ -407,6 +407,10 @@ export interface OpenFolderResult {
   chat: ChatThread;
 }
 
+export type ClearContextResult =
+  | { ok: true; droppedCount: number }
+  | { ok: false; code?: string; error: string };
+
 export interface DesktopBridgeApi {
   getBootstrap(): Promise<BootstrapPayload>;
   openFolderDialog(): Promise<OpenFolderResult | null>;
@@ -439,6 +443,7 @@ export interface DesktopBridgeApi {
   attachStandaloneFileDialog(chatId: string): Promise<string | null>;
   getDiagnostics(): Promise<RuntimeDiagnostics>;
   sendPrompt(chatId: string, text: string): Promise<{ ok: boolean; agentInvoked?: boolean; error?: string }>;
+  clearContext(chatId: string): Promise<ClearContextResult>;
   abortTurn(chatId: string): Promise<void>;
   respondToDialog(chatId: string, response: OmpDialogResponse): Promise<{ ok: boolean; error?: string }>;
   syncUiState(update: {

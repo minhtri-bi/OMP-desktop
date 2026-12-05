@@ -56,6 +56,7 @@ const bridge: DesktopBridgeApi = {
   getDiagnostics: () => ipcRenderer.invoke("omp-desktop:get-diagnostics"),
   sendPrompt: (chatId: string, text: string) =>
     ipcRenderer.invoke("omp-desktop:send-prompt", chatId, text),
+  clearContext: (chatId: string) => ipcRenderer.invoke("omp-desktop:clear-context", chatId),
   abortTurn: (chatId: string) => ipcRenderer.invoke("omp-desktop:abort-turn", chatId),
   respondToDialog: (chatId, response) =>
     ipcRenderer.invoke("omp-desktop:respond-dialog", chatId, response),

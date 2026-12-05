@@ -38,7 +38,7 @@ function Test-UnconfiguredRpcFailsFast {
     $psi.EnvironmentVariables['PI_CODING_AGENT_DIR'] = $probeAgentDir
     $psi.EnvironmentVariables.Remove('OMP_PROFILE')
     $psi.EnvironmentVariables.Remove('PI_PROFILE')
-    foreach ($key in 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'OPENROUTER_API_KEY') {
+    foreach ($key in 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'OPENROUTER_API_KEY', 'AZURE_OPENAI_API_KEY', 'XAI_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'DEEPSEEK_API_KEY', 'GH_TOKEN', 'GITHUB_TOKEN', 'COPILOT_GITHUB_TOKEN') {
         $psi.EnvironmentVariables.Remove($key)
     }
 
@@ -57,10 +57,10 @@ function Test-UnconfiguredRpcFailsFast {
         }
         $stderr = $stderrTask.Result
         $stdout = $stdoutTask.Result
-        if ($process.ExitCode -eq 0 -or $stderr -notmatch 'No default model selected') {
-            throw "Expected non-zero exit with 'No default model selected' when unconfigured, got exitCode=$($process.ExitCode), stdout=$stdout, stderr=$stderr"
+        if ($process.ExitCode -eq 0 -or $stderr -notmatch 'No default model selected|No models available') {
+            throw "Expected non-zero exit with 'No default model selected' or 'No models available' when unconfigured, got exitCode=$($process.ExitCode), stdout=$stdout, stderr=$stderr"
         }
-        Write-Output "[unconfigured] verified pre-ready fail-fast: exitCode=$($process.ExitCode) (No default model selected)"
+        Write-Output "[unconfigured] verified pre-ready fail-fast: exitCode=$($process.ExitCode) ($($stderr.Trim()))"
     } finally {
         if (-not $process.HasExited) {
             try { $process.Kill() } catch {}
@@ -137,7 +137,7 @@ function Invoke-OmpRpcProbe {
         )
     }
 
-    # OMP v19.1.1 requires a selectable model to enter non-interactive RPC mode.
+    # OMP v19.4.4 requires a selectable model to enter non-interactive RPC mode.
     # Use an isolated offline dummy provider (auth: none, unreachable loopback port 1); no prompt is ever sent.
     $offlineModelsYaml = @"
 providers:
@@ -248,6 +248,16 @@ providers:
         }
         Write-Output "[$Mode] ready: protocolVersion=$($ready.protocolVersion), supported=[$($ready.supportedProtocolVersions -join ',')], maxFrameBytes=$($ready.maxFrameBytes), maxReassembledFrameBytes=$($ready.maxReassembledFrameBytes)"
 
+        # 1b. In rpc-ui mode, enable structured Ask dialogs immediately after ready (before negotiate_protocol)
+        if ($Mode -eq 'rpc-ui') {
+            $stdinWriter.WriteLine('{"id":"p-ask","type":"set_ask_dialog","enabled":true}')
+            $askRes = & $readUntil { param($f) $f.type -eq 'response' -and $f.id -eq 'p-ask' }
+            if (-not $askRes.success -or $askRes.command -ne 'set_ask_dialog' -or $askRes.data.enabled -ne $true) {
+                throw "set_ask_dialog failed before negotiate_protocol in --mode $Mode."
+            }
+            Write-Output "[$Mode] set_ask_dialog (pre-negotiate): enabled=$($askRes.data.enabled)"
+        }
+
         # 2. Negotiate lossless protocol v2 framing
         $stdinWriter.WriteLine('{"id":"p1","type":"negotiate_protocol","protocolVersion":2}')
         $neg = & $readUntil { param($f) $f.type -eq 'response' -and $f.id -eq 'p1' }
@@ -275,6 +285,19 @@ providers:
                 throw "Expected resumed session messages to contain seeded Falcon context, got: $resumedJson"
             }
             Write-Output "[$Mode] verified real --session-dir --continue history restore: sessionId=$($state.data.sessionId), totalMessages=$($resumedPage.data.totalMessages)"
+
+            # Verify v19.4+ clear_context drops runtime messages while preserving sessionId
+            $stdinWriter.WriteLine('{"id":"p-clear","type":"clear_context"}')
+            $clearRes = & $readUntil { param($f) $f.type -eq 'response' -and $f.id -eq 'p-clear' }
+            if (-not $clearRes.success -or $clearRes.command -ne 'clear_context' -or $clearRes.data.droppedCount -ne 2) {
+                throw "Expected clear_context to succeed with droppedCount=2, got: $($clearRes | ConvertTo-Json -Compress -Depth 6)"
+            }
+            $stdinWriter.WriteLine('{"id":"p-state-after-clear","type":"get_state"}')
+            $stateAfterClear = & $readUntil { param($f) $f.type -eq 'response' -and $f.id -eq 'p-state-after-clear' }
+            if (-not $stateAfterClear.success -or $stateAfterClear.data.messageCount -ne 0 -or $stateAfterClear.data.sessionId -ne $seededSessionId) {
+                throw "Expected get_state after clear_context to keep sessionId=$seededSessionId with messageCount=0, got: $($stateAfterClear | ConvertTo-Json -Compress -Depth 6)"
+            }
+            Write-Output "[$Mode] verified clear_context: droppedCount=$($clearRes.data.droppedCount), sessionId=$($stateAfterClear.data.sessionId), messageCount=$($stateAfterClear.data.messageCount)"
         }
 
         if ($IncludeRecoveryChecks) {

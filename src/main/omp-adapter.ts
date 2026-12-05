@@ -47,6 +47,7 @@ export class OmpRuntimeAdapter {
   private requestCounter = 0;
   private promptRequestCount = 0;
   private isStreamingTurn = false;
+  private askDialogEnabled = false;
   private readyResolve: ((meta: OmpReadyMetadata) => void) | null = null;
   private readyReject: ((err: Error) => void) | null = null;
   private disposed = false;
@@ -57,30 +58,14 @@ export class OmpRuntimeAdapter {
     this.requireJobObject = options?.requireJobObject ?? process.platform === "win32";
   }
 
-  getPromptRequestCount(): number {
-    return this.promptRequestCount;
-  }
-
-  getRetainedMessages(): readonly unknown[] {
-    return this.retainedMessages;
-  }
-
-  isRunning(): boolean {
-    return this.child !== null && this.child.exitCode === null && !this.disposed;
-  }
-
+  getPromptRequestCount(): number { return this.promptRequestCount; }
+  getRetainedMessages(): readonly unknown[] { return this.retainedMessages; }
+  isAskDialogEnabled(): boolean { return this.askDialogEnabled; }
+  isRunning(): boolean { return this.child !== null && this.child.exitCode === null && !this.disposed; }
   isTransportWritable(): boolean {
-    return (
-      this.child !== null &&
-      this.child.exitCode === null &&
-      !this.disposed &&
-      this.child.stdin.writable
-    );
+    return this.child !== null && this.child.exitCode === null && !this.disposed && this.child.stdin.writable;
   }
-
-  isAssignedToJobObject(): boolean {
-    return this.jobObject?.isAssigned() ?? false;
-  }
+  isAssignedToJobObject(): boolean { return this.jobObject?.isAssigned() ?? false; }
 
   private releaseJobObject(exitCode: number): void {
     const job = this.jobObject;
@@ -109,6 +94,7 @@ export class OmpRuntimeAdapter {
     this.disposed = false;
     this.disposePromise = null;
     this.isStreamingTurn = false;
+    this.askDialogEnabled = false;
     this.stderrText = "";
     this.stdoutBuffer = "";
 
@@ -199,7 +185,7 @@ export class OmpRuntimeAdapter {
       // Immediately terminate any surviving tool grandchildren in the Job Object and close
       // its native handle so crashed runtimes never leave orphaned child tools running.
       this.releaseJobObject(code === 0 ? 0 : 1);
-      const isUnconfigured = /No default model selected/i.test(this.stderrText);
+      const isUnconfigured = /No default model selected|No models available/i.test(this.stderrText);
       if (!this.readyMetadata && isUnconfigured) {
         const err = new Error(
           "OMP exited before ready: no default model or provider credentials configured.",
@@ -291,6 +277,11 @@ export class OmpRuntimeAdapter {
 
     if (type === "response") {
       const id = typeof frame.id === "string" ? frame.id : undefined;
+      if (id === "omp-ask-init" && frame.command === "set_ask_dialog" && frame.success === true) {
+        const data = frame.data && typeof frame.data === "object" ? (frame.data as Record<string, unknown>) : undefined;
+        this.askDialogEnabled = data?.enabled !== false;
+        return;
+      }
       if (id && this.pending.has(id)) {
         const entry = this.pending.get(id)!;
         this.pending.delete(id);
@@ -429,6 +420,22 @@ export class OmpRuntimeAdapter {
       this.isStreamingTurn = false;
       throw err;
     }
+  }
+
+  async clearContext(): Promise<{ droppedCount: number }> {
+    const resp = await this.sendCommand({ type: "clear_context" });
+    if (resp.success !== true) {
+      const code = typeof resp.code === "string" ? resp.code : undefined;
+      const err = new Error(
+        `clear_context failed${code ? ` (${code})` : ""}: ${String(resp.error ?? "unknown")}`,
+      ) as Error & { code?: string };
+      if (code) err.code = code;
+      throw err;
+    }
+    this.retainedMessages.length = 0;
+    const data = resp.data && typeof resp.data === "object" ? (resp.data as Record<string, unknown>) : undefined;
+    const droppedCount = typeof data?.droppedCount === "number" && Number.isFinite(data.droppedCount) ? data.droppedCount : 0;
+    return { droppedCount };
   }
 
   async abort(): Promise<void> {

@@ -1,8 +1,8 @@
 # Contract: OMP Runtime Adapter (`omp-adapter`)
 
-- **Status**: Accepted v1.0 (frozen for Slice 4 implementation)
+- **Status**: Accepted v1.1 (updated for Stage 4A OMP `v19.4.4` runtime upgrade)
 - **Decision basis**: [`docs/decisions/omp-runtime.md`](../decisions/omp-runtime.md)
-- **Target OMP version**: `v19.1.1` (`--mode rpc-ui`, Protocol v2)
+- **Target OMP version**: `v19.4.4` (`--mode rpc-ui`, Protocol v2)
 
 ## Ownership & invariants
 
@@ -134,6 +134,8 @@ export interface OmpAdapter {
     totalMessages: number;
   }>;
   sendPrompt(message: string, streamingBehavior?: "steer" | "followUp"): Promise<{ id: string }>;
+  clearContext(): Promise<{ droppedCount: number }>;
+  isAskDialogEnabled(): boolean;
   abort(): Promise<void>;
   respondToDialog(response: OmpDialogResponse): Promise<void>;
   onEvent(listener: (event: OmpAdapterEvent) => void): () => void;
@@ -151,5 +153,8 @@ export interface OmpAdapter {
 6. **Shutdown & Windows Job Object**:
    - Every spawned `omp.exe` handle MUST be assigned to a Windows Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`.
    - `dispose()` MUST close `stdin`, continue draining `stdout` to EOF until exit or `shutdownTimeoutMs`, and terminate the Job Object if still alive.
-7. **Deterministic zero-cost checks**:
-   - [`scripts/probe-omp-rpc.ps1`](../../scripts/probe-omp-rpc.ps1) protects the pinned OMP binary handshake, v2 negotiation, idle state, command listing, empty pagination, parse-error recovery, and clean EOF exit in both `--mode rpc` and `--mode rpc-ui`.
+7. **Context clearing (`clear_context`)**:
+   - `clearContext()` sends `{ id, type: "clear_context" }`, clears adapter-retained live messages, preserves the current `sessionId`, workspace binding, and open desktop tabs, and returns `{ droppedCount }`.
+   - Rejects with machine-readable error code `session_busy` when invoked while streaming or compacting.
+8. **Deterministic zero-cost checks**:
+   - [`scripts/probe-omp-rpc.ps1`](../../scripts/probe-omp-rpc.ps1) protects the pinned OMP `v19.4.4` binary handshake, immediate `set_ask_dialog` (`enabled: true`) before v2 negotiation, idle state, command listing, pagination, seeded `--session-dir --continue` resume + `clear_context` verification, parse-error recovery, and clean EOF exit in both `--mode rpc` and `--mode rpc-ui`.
