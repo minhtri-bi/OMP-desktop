@@ -1,0 +1,199 @@
+import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { OmpDiscoveryResult } from "../shared/contracts";
+import { isAbsolutePathCrossPlatform } from "./path-resolver";
+
+export interface OmpProbeResult {
+  ok: boolean;
+  executablePath: string;
+  version: string | null;
+  error?: string;
+}
+
+function isUnsafeExecutablePath(candidate: string): string | null {
+  if (!candidate || /[\x00-\x1f]/.test(candidate)) {
+    return "Executable path contains invalid control characters or is empty.";
+  }
+  if (candidate.startsWith("\\\\") || candidate.startsWith("//")) {
+    return "UNC and device executable paths are blocked.";
+  }
+  if (!isAbsolutePathCrossPlatform(candidate)) {
+    return "Executable path must be an absolute local path.";
+  }
+  if (process.platform === "win32" && /\.(?:cmd|bat|ps1|vbs|js)$/i.test(candidate)) {
+    return "Script wrappers (.cmd/.bat/.ps1) are rejected; select a native executable (.exe).";
+  }
+  return null;
+}
+
+function extractVersionString(output: string): string {
+  const cleaned = output.replace(/\r/g, "").trim();
+  const firstLine = cleaned.split("\n").find((l) => l.trim().length > 0) ?? cleaned;
+  const semver = /v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/.exec(firstLine);
+  return semver ? semver[0].replace(/^v/i, "") : firstLine.slice(0, 64) || "unknown";
+}
+
+export async function probeOmpExecutable(
+  candidatePath: string,
+  timeoutMs = 3_000,
+): Promise<OmpProbeResult> {
+  const trimmed = candidatePath.trim();
+  const syntaxErr = isUnsafeExecutablePath(trimmed);
+  if (syntaxErr) {
+    return { ok: false, executablePath: trimmed, version: null, error: syntaxErr };
+  }
+
+  let resolvedPath: string;
+  try {
+    const stat = fs.statSync(trimmed);
+    if (!stat.isFile()) {
+      return { ok: false, executablePath: trimmed, version: null, error: "Path is not a file." };
+    }
+    resolvedPath = fs.realpathSync.native(trimmed);
+  } catch {
+    return { ok: false, executablePath: trimmed, version: null, error: "Executable file not found." };
+  }
+
+  const realErr = isUnsafeExecutablePath(resolvedPath);
+  if (realErr) {
+    return { ok: false, executablePath: trimmed, version: null, error: realErr };
+  }
+
+  return new Promise<OmpProbeResult>((resolve) => {
+    execFile(
+      resolvedPath,
+      ["--version"],
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 },
+      (err, stdout, stderr) => {
+        if (err) {
+          resolve({
+            ok: false,
+            executablePath: resolvedPath,
+            version: null,
+            error: `Failed to execute --version: ${err.message}`,
+          });
+          return;
+        }
+        const combined = `${stdout ?? ""}\n${stderr ?? ""}`;
+        resolve({
+          ok: true,
+          executablePath: resolvedPath,
+          version: extractVersionString(combined),
+        });
+      },
+    );
+  });
+}
+
+function lookupOnPath(timeoutMs = 2_000): Promise<string[]> {
+  const locator = process.platform === "win32" ? "where.exe" : "which";
+  return new Promise<string[]>((resolve) => {
+    execFile(
+      locator,
+      ["omp"],
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 64 * 1024 },
+      (err, stdout) => {
+        if (err || !stdout) {
+          resolve([]);
+          return;
+        }
+        const lines = stdout
+          .replace(/\r\n/g, "\n")
+          .split("\n")
+          .map((l) => l.trim())
+          .filter(Boolean);
+        resolve(lines);
+      },
+    );
+  });
+}
+
+export function getKnownOmpInstallPaths(): string[] {
+  const home = os.homedir();
+  if (process.platform === "win32") {
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    return [
+      path.join(localAppData, "Programs", "omp", "omp.exe"),
+      path.join(localAppData, "omp", "omp.exe"),
+      path.join(home, ".local", "bin", "omp.exe"),
+      path.join(home, ".bun", "bin", "omp.exe"),
+      path.join(home, ".cargo", "bin", "omp.exe"),
+    ];
+  }
+  return [
+    path.join(home, ".local", "bin", "omp"),
+    path.join(home, ".bun", "bin", "omp"),
+    "/usr/local/bin/omp",
+  ];
+}
+
+export async function discoverOmpExecutable(params: {
+  envPath?: string;
+  savedPath?: string | null;
+  simulateMissing?: boolean;
+  extraKnownPaths?: string[];
+}): Promise<OmpDiscoveryResult> {
+  const savedPath = params.savedPath ?? null;
+  const checked: string[] = [];
+  const seen = new Set<string>();
+
+  const tryCandidate = async (
+    candidate: string,
+    source: "env" | "saved" | "path" | "known-dir",
+  ): Promise<OmpDiscoveryResult | null> => {
+    const key = process.platform === "win32" ? candidate.toLowerCase() : candidate;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    checked.push(candidate);
+
+    const probe = await probeOmpExecutable(candidate);
+    if (probe.ok) {
+      return {
+        found: true,
+        executablePath: probe.executablePath,
+        version: probe.version,
+        source,
+        savedPath,
+        candidatesChecked: checked,
+      };
+    }
+    return null;
+  };
+
+  if (params.envPath && params.envPath.trim()) {
+    const hit = await tryCandidate(params.envPath.trim(), "env");
+    if (hit) return hit;
+  }
+
+  if (savedPath && savedPath.trim()) {
+    const hit = await tryCandidate(savedPath.trim(), "saved");
+    if (hit) return hit;
+  }
+
+  if (!params.simulateMissing) {
+    const pathHits = await lookupOnPath();
+    for (const candidate of pathHits) {
+      const hit = await tryCandidate(candidate, "path");
+      if (hit) return hit;
+    }
+
+    const known = [...(params.extraKnownPaths ?? []), ...getKnownOmpInstallPaths()];
+    for (const candidate of known) {
+      if (!fs.existsSync(candidate)) continue;
+      const hit = await tryCandidate(candidate, "known-dir");
+      if (hit) return hit;
+    }
+  }
+
+  return {
+    found: false,
+    executablePath: null,
+    version: null,
+    source: "none",
+    savedPath,
+    candidatesChecked: checked,
+    error: "OMP CLI executable was not found in PATH or standard install directories.",
+  };
+}

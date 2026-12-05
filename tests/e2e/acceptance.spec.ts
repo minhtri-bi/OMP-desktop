@@ -2116,3 +2116,83 @@ test("Slice 5C (ACC-16): Modal/popover focus traps, keyboard tab navigation, and
   await expect(page.locator('#tab-strip [role="tab"][aria-selected="true"]')).toHaveText(beforeTitle ?? "");
   await expect(page.getByTestId("source-viewer")).toBeVisible();
 });
+
+test("Slice 6A (ACC-17 & ACC-18): OMP CLI discovery wizard, custom path save, idle WebContentsView hibernation & telemetry", async () => {
+  const stage6aDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-6a-"));
+  const stage6aUserData = path.join(stage6aDir, "user-data");
+  fs.mkdirSync(stage6aUserData, { recursive: true });
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const app6a = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: fixtureCopyRoot,
+      OMP_DESKTOP_USER_DATA: stage6aUserData,
+      OMP_DESKTOP_SIMULATE_MISSING_OMP: "1",
+      OMP_DESKTOP_VIEW_IDLE_MS: "400",
+    },
+  });
+
+  try {
+    const win = await app6a.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+
+    // 1. ACC-17: Missing OMP CLI shows clickable setup indicator and opens discovery wizard
+    await expect(win.getByTestId("runtime-badge")).toHaveText("OMP CLI not found · Setup");
+    await win.getByTestId("runtime-badge").click();
+    await expect(win.getByTestId("omp-setup-modal")).toBeVisible();
+    await expect(win.getByTestId("omp-discovery-status")).toContainText("OMP CLI not found");
+
+    // Reject UNC path cleanly
+    await win.getByTestId("omp-path-input").fill("\\\\evil-server\\share\\omp.exe");
+    await win.getByTestId("omp-path-save-btn").click();
+    await expect(win.getByTestId("omp-setup-error")).toContainText("UNC");
+
+    // Verify & save a real native Windows executable (process.execPath)
+    await win.getByTestId("omp-path-input").fill(process.execPath);
+    await win.getByTestId("omp-path-save-btn").click();
+    await expect(win.getByTestId("omp-discovery-status")).toContainText("Found OMP");
+    await expect(win.getByTestId("omp-discovery-status")).toContainText("via saved");
+    await expect(win.getByTestId("runtime-badge")).not.toHaveText("OMP CLI not found · Setup");
+
+    // Close setup modal
+    await win.keyboard.press("Escape");
+    await expect(win.getByTestId("omp-setup-modal")).toBeHidden();
+
+    // 2. ACC-18: Idle background WebContentsView hibernates after idle threshold and wakes transparently
+    await win.getByTestId("chat-link-link-html").click();
+    await expect(win.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+
+    const beforeSwitch = await win.evaluate(() => window.ompDesktop.getRuntimeTelemetry());
+    expect(beforeSwitch.activeIsolatedViews).toBe(1);
+    expect(beforeSwitch.hibernatedIsolatedViews).toBe(0);
+    expect(beforeSwitch.startupDurationMs).toBeGreaterThan(0);
+    expect(beforeSwitch.totalProcessRssMb).toBeGreaterThan(0);
+
+    // Switch away to a source tab -> isolated HTML view becomes idle and hibernates
+    await win.getByTestId("chat-link-link-source").click();
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+
+    await expect
+      .poll(async () => {
+        const snap = await win.evaluate(() => window.ompDesktop.getRuntimeTelemetry());
+        return `${snap.activeIsolatedViews}:${snap.hibernatedIsolatedViews}`;
+      }, { timeout: 5_000 })
+      .toBe("0:1");
+
+    // Click back to the hibernated HTML preview tab -> wakes transparently with zero error
+    await win.locator('#tab-strip [role="tab"]', { hasText: ".html" }).first().click();
+    await expect(win.getByTestId("isolated-view-host")).toHaveAttribute("data-view-ready", "true");
+    const afterWake = await win.evaluate(() => window.ompDesktop.getRuntimeTelemetry());
+    expect(afterWake.activeIsolatedViews).toBe(1);
+    expect(afterWake.hibernatedIsolatedViews).toBe(0);
+  } finally {
+    await app6a.close();
+    fs.rmSync(stage6aDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});

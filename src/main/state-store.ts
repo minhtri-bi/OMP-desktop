@@ -22,6 +22,7 @@ export interface PersistedDesktopState {
   activeWorkspaceId: string | null;
   chats: ChatThread[];
   activeChatId: string;
+  ompExecutablePath?: string | null;
 }
 
 /**
@@ -371,12 +372,19 @@ export class DesktopStateStore {
       const requestedChatId = typeof root.activeChatId === "string" ? root.activeChatId : "";
       const activeChatId = seenChatIds.has(requestedChatId) ? requestedChatId : chats[0]!.chatId;
 
+      const rawOmpPath = typeof root.ompExecutablePath === "string" ? root.ompExecutablePath.trim() : "";
+      const ompExecutablePath =
+        rawOmpPath && isSafeLocalRootSyntax(rawOmpPath) && isAbsolutePathCrossPlatform(rawOmpPath)
+          ? rawOmpPath
+          : null;
+
       return {
         version: 1,
         workspaces,
         activeWorkspaceId,
         chats,
         activeChatId,
+        ompExecutablePath,
       };
     } catch {
       return null;
@@ -390,12 +398,20 @@ export class DesktopStateStore {
   save(state: Omit<PersistedDesktopState, "version">): void {
     const dir = path.dirname(this.filePath);
     fs.mkdirSync(dir, { recursive: true });
+    const safeOmpPath =
+      typeof state.ompExecutablePath === "string" &&
+      state.ompExecutablePath.trim() &&
+      isSafeLocalRootSyntax(state.ompExecutablePath.trim()) &&
+      isAbsolutePathCrossPlatform(state.ompExecutablePath.trim())
+        ? state.ompExecutablePath.trim()
+        : null;
     const payload: PersistedDesktopState = {
       version: 1,
       workspaces: state.workspaces,
       activeWorkspaceId: state.activeWorkspaceId,
       chats: state.chats,
       activeChatId: state.activeChatId,
+      ...(safeOmpPath ? { ompExecutablePath: safeOmpPath } : {}),
     };
     const serialized = JSON.stringify(payload, null, 2);
     const tmpPath = `${this.filePath}.${process.pid}.${Date.now()}.tmp`;

@@ -32,6 +32,8 @@ if (process.env.OMP_DESKTOP_USER_DATA) {
   app.setPath("userData", customUserData);
 }
 
+const appStartTimeMs = Date.now();
+let startupDurationMs: number | null = null;
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
 let mainWindow: BrowserWindow | null = null;
@@ -89,6 +91,7 @@ const sessionRegistry = new OmpSessionRegistry({
   sendOmpEvent,
   broadcastChatMessage,
   hostTools,
+  resolveOmpExecutable: () => store.ompExecutablePath,
 });
 
 function registerIpcHandlers(): void {
@@ -104,8 +107,12 @@ function registerIpcHandlers(): void {
     getPreviewManager: () => previewManager,
   });
   registerOmpIpcHandlers({
+    store,
     sessionRegistry,
     hostTools,
+    getMainWindow: () => mainWindow,
+    getPreviewManager: () => previewManager,
+    getStartupDurationMs: () => startupDurationMs,
   });
   registerGitIpcHandlers({
     store,
@@ -166,6 +173,7 @@ async function createMainWindow(): Promise<void> {
 
   const rendererHtml = path.join(__dirname, "..", "renderer", "index.html");
   await mainWindow.loadFile(rendererHtml);
+  startupDurationMs = Math.max(1, Date.now() - appStartTimeMs);
 }
 
 let quitPhase: "idle" | "disposing" | "ready" = "idle";

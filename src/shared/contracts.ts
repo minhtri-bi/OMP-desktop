@@ -1,10 +1,10 @@
 export * from "./git-contracts";
+export * from "./runtime-contracts";
 import type {
   BlockedNavigationEvent,
   BrowserActionResult,
   BrowserControlAction,
   BrowserNavState,
-  CreateWorktreeErrorCode,
   CreateWorktreeRequest,
   TerminalCreateResult,
   TerminalExitEvent,
@@ -12,6 +12,19 @@ import type {
   WorkspaceGitDiff,
   WorkspaceGitStatus,
 } from "./git-contracts";
+import type {
+  ClearContextResult,
+  CreateWorktreeResult,
+  HostOpenPreviewEvent,
+  HostToolCallRequest,
+  HostToolsToggleResult,
+  OmpDiscoveryResult,
+  OmpSavePathResult,
+  OpenTabSummary,
+  QueueActionResult,
+  RuntimeTelemetrySnapshot,
+  SessionStateResult,
+} from "./runtime-contracts";
 
 export type OmpApprovalMode = "always-ask" | "always-ask-cached" | "write" | "yolo";
 
@@ -354,71 +367,6 @@ export interface OpenFolderResult {
   chat: ChatThread;
 }
 
-export type CreateWorktreeResult =
-  | {
-      ok: true;
-      workspace: WorkspaceDescriptor;
-      chat: ChatThread;
-      branch: string;
-      worktreePath: string;
-    }
-  | {
-      ok: false;
-      code: CreateWorktreeErrorCode;
-      message: string;
-    };
-
-export type ClearContextResult =
-  | { ok: true; droppedCount: number }
-  | { ok: false; code?: string; error: string };
-
-export type SessionStateResult =
-  | {
-      ok: true;
-      running: boolean;
-      approvalMode: OmpApprovalMode;
-      state: OmpSessionSnapshot | null;
-    }
-  | { ok: false; error: string };
-
-export type QueueActionResult =
-  | { ok: true; removed?: boolean; promoted?: boolean }
-  | { ok: false; error: string };
-
-export interface HostToolDefinition {
-  name: string;
-  label: string;
-  description: string;
-  parameters: Record<string, unknown>;
-}
-export interface HostToolCallRequest {
-  id: string;
-  toolCallId: string;
-  toolName: string;
-  arguments: Record<string, unknown>;
-}
-export interface HostToolResultFrame {
-  id: string;
-  result: { content: Array<{ type: "text"; text: string }>; details?: Record<string, unknown> };
-  isError: boolean;
-}
-export interface OpenTabSummary {
-  tabKey: string;
-  kind: string;
-  title: string;
-  displayPath?: string;
-  active: boolean;
-}
-export interface HostOpenPreviewEvent {
-  chatId: string;
-  descriptor: ResolvedPreviewDescriptor;
-  owningBinding: ChatWorkspaceBinding;
-  preferSourceView?: boolean;
-}
-export type HostToolsToggleResult =
-  | { ok: true; enabled: boolean; registeredTools: string[] }
-  | { ok: false; error: string };
-
 export interface DesktopBridgeApi {
   getBootstrap(): Promise<BootstrapPayload>;
   openFolderDialog(): Promise<OpenFolderResult | null>;
@@ -464,6 +412,10 @@ export interface DesktopBridgeApi {
   closeIsolatedView(tabKey: string): Promise<void>;
   attachStandaloneFileDialog(chatId: string): Promise<string | null>;
   getDiagnostics(): Promise<RuntimeDiagnostics>;
+  discoverOmpCli(): Promise<OmpDiscoveryResult>;
+  browseOmpExecutable(): Promise<string | null>;
+  saveOmpExecutablePath(executablePath: string | null): Promise<OmpSavePathResult>;
+  getRuntimeTelemetry(): Promise<RuntimeTelemetrySnapshot>;
   getSessionState(chatId: string): Promise<SessionStateResult>;
   sendPrompt(chatId: string, text: string): Promise<{ ok: boolean; agentInvoked?: boolean; error?: string }>;
   steerPrompt(chatId: string, text: string): Promise<QueueActionResult>;

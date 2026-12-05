@@ -119,6 +119,7 @@ export interface ShellElements {
   quickSearchModalEl: HTMLElement;
   scopedFolderModalEl: HTMLElement;
   worktreeModalEl: HTMLElement;
+  ompSetupModalEl: HTMLElement;
   runtimeBadgeEl: HTMLElement | null;
 }
 
@@ -188,6 +189,8 @@ export interface ShellContext {
   switchActiveChat: (nextChatId: string) => Promise<void>;
   openWorktreeModal: () => Promise<void>;
   closeWorktreeModal: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
+  openOmpSetupModal: () => Promise<void>;
+  closeOmpSetupModal: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
   openFileReference: (params: OpenFileReferenceParams) => Promise<void>;
   openBrowserTab: (initialUrl?: string) => Promise<void>;
   openTerminalTab: () => Promise<void>;
@@ -295,6 +298,7 @@ export function queryShellElements(): ShellElements {
     quickSearchModalEl: document.getElementById("quick-search-modal")!,
     scopedFolderModalEl: document.getElementById("scoped-folder-modal")!,
     worktreeModalEl: document.getElementById("worktree-modal")!,
+    ompSetupModalEl: document.getElementById("omp-setup-modal")!,
     runtimeBadgeEl: document.getElementById("runtime-badge"),
   };
 }

@@ -67,7 +67,8 @@ function hasVisibleShellOverlay(ctx: ShellContext): boolean {
     !ctx.els.breadcrumbSiblingsEl.classList.contains("hidden") ||
     !ctx.els.quickSearchModalEl.classList.contains("hidden") ||
     !ctx.els.scopedFolderModalEl.classList.contains("hidden") ||
-    !ctx.els.worktreeModalEl.classList.contains("hidden")
+    !ctx.els.worktreeModalEl.classList.contains("hidden") ||
+    !ctx.els.ompSetupModalEl.classList.contains("hidden")
   );
 }
 
