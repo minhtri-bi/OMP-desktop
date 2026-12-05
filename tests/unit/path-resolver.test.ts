@@ -37,6 +37,11 @@ describe("path-resolver (Windows-first canonicalization & isolation)", () => {
     fs.mkdirSync(outsideDir, { recursive: true });
 
     fs.writeFileSync(path.join(wsA, "docs", "sample.pdf"), "%PDF-1.4\n%%EOF\n");
+    fs.writeFileSync(path.join(wsA, "docs", "chart.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    fs.writeFileSync(path.join(wsA, "docs", "icon.svg"), "<svg></svg>");
+    fs.writeFileSync(path.join(wsA, "docs", "data.xlsx"), Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+    fs.writeFileSync(path.join(wsA, "docs", "metrics.csv"), "a,b\n1,2\n");
+    fs.writeFileSync(path.join(wsA, "docs", "memo.docx"), Buffer.from([0x50, 0x4b, 0x03, 0x04]));
     fs.writeFileSync(path.join(wsA, "src", "hello.ts"), "export const x = 1;\n");
     fs.writeFileSync(path.join(wsA, "web", "preview.html"), "<h1>hi</h1>\n");
     fs.writeFileSync(path.join(wsASibling, "file.txt"), "PREFIX_COLLISION_SENTINEL");
@@ -161,6 +166,30 @@ describe("path-resolver (Windows-first canonicalization & isolation)", () => {
     expect(folder.ok).toBe(true);
     if (folder.ok) {
       expect(folder.descriptor.viewerKind).toBe("folder-explorer");
+    }
+
+    const richCases: Array<[string, string, boolean | undefined]> = [
+      ["docs/chart.png", "image", undefined],
+      ["docs/icon.svg", "image", undefined],
+      ["docs/icon.svg", "source", true],
+      ["docs/data.xlsx", "spreadsheet", undefined],
+      ["docs/metrics.csv", "spreadsheet", undefined],
+      ["docs/metrics.csv", "source", true],
+      ["docs/memo.docx", "docx", undefined],
+    ];
+    for (const [rawTarget, expectedKind, preferSourceView] of richCases) {
+      const res = resolveMessageFileLink({
+        chatId: "chat-1",
+        messageId: "msg-rich",
+        isRestoredMessage: false,
+        owningBinding: bindingA,
+        rawTarget,
+        preferSourceView,
+      });
+      expect(res.ok, `Expected ok for ${rawTarget}`).toBe(true);
+      if (res.ok) {
+        expect(res.descriptor.viewerKind).toBe(expectedKind);
+      }
     }
   });
 

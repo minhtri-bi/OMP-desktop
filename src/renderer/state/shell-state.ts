@@ -2,12 +2,14 @@ import type {
   ChatThread,
   ChatWorkspaceBinding,
   DesktopBridgeApi,
+  DocxPreviewData,
   LineAnchor,
   OmpApprovalMode,
   OmpDialogRequest,
   OmpQueueSnapshot,
   ResolvedPreviewDescriptor,
   SourceFileContent,
+  SpreadsheetPreviewData,
   WorkspaceDescriptor,
   WorkspaceGitDiff,
 } from "../../shared/contracts";
@@ -26,13 +28,36 @@ export interface TerminalScrollbackLine {
   text: string;
 }
 
+export interface ImageTabAsset {
+  mimeType: string;
+  byteLength: number;
+  blobUrl: string;
+  naturalWidth?: number;
+  naturalHeight?: number;
+}
+
 export interface OpenTab {
   tabKey: string;
-  kind: "pdf" | "source" | "git-diff" | "terminal" | "html-isolated-browser" | "browser";
+  kind:
+    | "pdf"
+    | "source"
+    | "image"
+    | "spreadsheet"
+    | "docx"
+    | "git-diff"
+    | "terminal"
+    | "html-isolated-browser"
+    | "browser";
   title: string;
   descriptor?: ResolvedPreviewDescriptor;
   owningBinding?: ChatWorkspaceBinding;
   sourceData?: SourceFileContent;
+  markdownViewMode?: "source" | "preview";
+  imageData?: ImageTabAsset;
+  imageZoom?: number | "fit";
+  spreadsheetData?: SpreadsheetPreviewData;
+  activeSheetIndex?: number;
+  docxData?: DocxPreviewData;
   gitDiffData?: WorkspaceGitDiff;
   gitRelativePath?: string;
   terminalSessionId?: string | null;
@@ -107,6 +132,7 @@ export interface ShellElements {
   previewEmptyEl: HTMLElement;
   sourceConflictBannerEl: HTMLElement;
   sourceViewerEl: HTMLElement;
+  mediaPreviewEl: HTMLElement;
   gitDiffViewerEl: HTMLElement;
   terminalViewerEl: HTMLElement;
   pdfViewerEl: HTMLElement;
@@ -286,6 +312,7 @@ export function queryShellElements(): ShellElements {
     previewEmptyEl: document.getElementById("preview-empty")!,
     sourceConflictBannerEl: document.getElementById("source-conflict-banner")!,
     sourceViewerEl: document.getElementById("source-viewer")!,
+    mediaPreviewEl: document.getElementById("media-preview-viewer")!,
     gitDiffViewerEl: document.getElementById("git-diff-viewer")!,
     terminalViewerEl: document.getElementById("terminal-viewer")!,
     pdfViewerEl: document.getElementById("pdf-viewer")!,

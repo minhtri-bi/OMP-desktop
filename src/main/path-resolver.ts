@@ -41,6 +41,19 @@ function fail(
   return { ok: false, code, message, displayTarget };
 }
 
+const IMAGE_PREVIEW_EXTS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".gif",
+  ".webp",
+  ".bmp",
+  ".ico",
+  ".svg",
+]);
+
+const SPREADSHEET_PREVIEW_EXTS = new Set([".xlsx", ".csv", ".tsv"]);
+
 function classifyViewer(
   canonicalPath: string,
   isDirectory: boolean,
@@ -55,6 +68,21 @@ function classifyViewer(
   }
   if ((ext === ".html" || ext === ".htm") && !preferSourceView) {
     return "html-isolated-browser";
+  }
+  if (IMAGE_PREVIEW_EXTS.has(ext)) {
+    if (ext === ".svg" && preferSourceView) {
+      return "source";
+    }
+    return "image";
+  }
+  if (SPREADSHEET_PREVIEW_EXTS.has(ext)) {
+    if ((ext === ".csv" || ext === ".tsv") && preferSourceView) {
+      return "source";
+    }
+    return "spreadsheet";
+  }
+  if (ext === ".docx") {
+    return "docx";
   }
   return "source";
 }

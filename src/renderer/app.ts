@@ -4,6 +4,7 @@ import {
   createShellState,
   getActiveChat,
   getActiveTab,
+  getAllOpenTabs,
   queryShellElements,
   type ShellContext,
 } from "./state/shell-state";
@@ -23,6 +24,7 @@ import {
 import { renderFileTree } from "./views/explorer";
 import { openGitDiffTab, refreshGitDiffTab } from "./views/git-diff-viewer";
 import { renderGitRail } from "./views/git-rail";
+import { revokeTabMediaResources } from "./views/media-preview";
 import {
   activateTab,
   closeTab,
@@ -272,10 +274,19 @@ els.composerInput.addEventListener("blur", () => {
 
 window.addEventListener("beforeunload", () => {
   flushPendingDraftSync();
+  for (const tab of getAllOpenTabs(state)) {
+    revokeTabMediaResources(tab);
+  }
 });
 
 els.composerInput.addEventListener("keydown", (ev) => {
-  if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+  if (ev.isComposing || ev.keyCode === 229) {
+    return;
+  }
+  const isPlainEnter =
+    !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key === "Enter";
+  const isModEnter = (ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key === "Enter";
+  if (isPlainEnter || isModEnter) {
     ev.preventDefault();
     els.composerForm.requestSubmit();
   }

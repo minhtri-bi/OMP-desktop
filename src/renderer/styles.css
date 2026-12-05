@@ -2,5 +2,6 @@
 @import "./styles/sidebar.css";
 @import "./styles/chat.css";
 @import "./styles/preview.css";
+@import "./styles/media-preview.css";
 @import "./styles/dialogs.css";
 @import "./styles/overlays.css";

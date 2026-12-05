@@ -1,5 +1,7 @@
 import type { OpenTab, ShellContext } from "../state/shell-state";
 import { renderBrowserToolbar } from "./browser-toolbar";
+import { formatByteSize } from "./media-preview";
+import { renderMediaToolbar } from "./media-toolbar";
 
 export function renderConflictBanner(ctx: ShellContext, tab: OpenTab | undefined): void {
   const banner = ctx.els.sourceConflictBannerEl;
@@ -133,11 +135,15 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
     const info = document.createElement("span");
     info.className = "toolbar-label";
     info.dataset.testid = "source-meta";
-    const anchorText = tab.descriptor?.anchor
-      ? ` · L${tab.descriptor.anchor.startLine}${tab.descriptor.anchor.endLine ? `-L${tab.descriptor.anchor.endLine}` : ""}`
-      : "";
-    const liveLineCount = (tab.draftContent ?? tab.sourceData?.content ?? "").split(/\r?\n/).length;
-    info.textContent = `${tab.sourceData?.language ?? "text"} · ${liveLineCount} lines${anchorText}`;
+    if (tab.sourceData?.isBinary) {
+      info.textContent = `binary · ${formatByteSize(tab.sourceData.byteLength ?? 0)}`;
+    } else {
+      const anchorText = tab.descriptor?.anchor
+        ? ` · L${tab.descriptor.anchor.startLine}${tab.descriptor.anchor.endLine ? `-L${tab.descriptor.anchor.endLine}` : ""}`
+        : "";
+      const liveLineCount = (tab.draftContent ?? tab.sourceData?.content ?? "").split(/\r?\n/).length;
+      info.textContent = `${tab.sourceData?.language ?? "text"} · ${liveLineCount} lines${anchorText}`;
+    }
     left.append(info);
 
     if (tab.readOnlyReason) {
@@ -156,6 +162,41 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
 
     const right = document.createElement("div");
     right.className = "toolbar-group";
+
+    if (tab.sourceData?.language === "markdown" && !tab.sourceData.isBinary) {
+      const toggleGroup = document.createElement("div");
+      toggleGroup.className = "toolbar-segmented";
+      toggleGroup.dataset.testid = "markdown-mode-toggle";
+
+      const isPreview = tab.markdownViewMode === "preview";
+
+      const srcBtn = document.createElement("button");
+      srcBtn.type = "button";
+      srcBtn.className = isPreview ? "btn btn-subtle" : "btn btn-primary";
+      srcBtn.dataset.testid = "markdown-source-btn";
+      srcBtn.setAttribute("aria-pressed", String(!isPreview));
+      srcBtn.textContent = "Source";
+      srcBtn.addEventListener("click", () => {
+        if (tab.markdownViewMode === "source") return;
+        tab.markdownViewMode = "source";
+        void ctx.activateTab(tab.tabKey);
+      });
+
+      const prevBtn = document.createElement("button");
+      prevBtn.type = "button";
+      prevBtn.className = isPreview ? "btn btn-primary" : "btn btn-subtle";
+      prevBtn.dataset.testid = "markdown-preview-btn";
+      prevBtn.setAttribute("aria-pressed", String(isPreview));
+      prevBtn.textContent = "Preview";
+      prevBtn.addEventListener("click", () => {
+        if (tab.markdownViewMode === "preview") return;
+        tab.markdownViewMode = "preview";
+        void ctx.activateTab(tab.tabKey);
+      });
+
+      toggleGroup.append(srcBtn, prevBtn);
+      right.append(toggleGroup);
+    }
 
     if (tab.externallyModified && !tab.saveConflict) {
       const badge = document.createElement("span");
@@ -380,6 +421,11 @@ export function renderToolbar(ctx: ShellContext, tab: OpenTab): void {
 
     right.append(netToggleBtn, devToolsBtn, viewSourceBtn);
     els.previewToolbarEl.append(left, right);
+    return;
+  }
+
+  if (tab.kind === "image" || tab.kind === "spreadsheet" || tab.kind === "docx") {
+    renderMediaToolbar(ctx, tab);
     return;
   }
 

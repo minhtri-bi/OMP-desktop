@@ -214,6 +214,9 @@ export type PathResolutionErrorCode =
 export type PreviewViewerKind =
   | "pdf"
   | "source"
+  | "image"
+  | "spreadsheet"
+  | "docx"
   | "html-isolated-browser"
   | "folder-explorer";
 
@@ -245,9 +248,57 @@ export interface SourceFileContent {
   content: string;
   lineCount: number;
   truncated: boolean;
+  isBinary?: boolean;
+  byteLength?: number;
   mtimeMs?: number;
   contentHash?: string;
 }
+
+export interface ImagePreviewData {
+  kind: "image";
+  canonicalPath: string;
+  displayPath: string;
+  mimeType: string;
+  bytes: Uint8Array;
+  byteLength: number;
+}
+
+export interface SpreadsheetSheetData {
+  name: string;
+  rows: string[][];
+  totalRows: number;
+  totalCols: number;
+  truncatedRows: boolean;
+  truncatedCols: boolean;
+}
+
+export interface SpreadsheetPreviewData {
+  kind: "spreadsheet";
+  canonicalPath: string;
+  displayPath: string;
+  format: "xlsx" | "csv" | "tsv";
+  sheets: SpreadsheetSheetData[];
+  byteLength: number;
+  warning?: string;
+}
+
+export type DocxBlock =
+  | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }
+  | { kind: "paragraph"; text: string }
+  | { kind: "list-item"; text: string; ordered: boolean }
+  | { kind: "table"; rows: string[][] };
+
+export interface DocxPreviewData {
+  kind: "docx";
+  canonicalPath: string;
+  displayPath: string;
+  blocks: DocxBlock[];
+  truncated: boolean;
+  byteLength: number;
+  warning?: string;
+}
+
+export type PreviewAssetPayload = ImagePreviewData | SpreadsheetPreviewData | DocxPreviewData;
 
 export interface WriteSourceFileRequest {
   canonicalPath: string;
@@ -384,6 +435,7 @@ export interface DesktopBridgeApi {
   readSourceFile(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<SourceFileContent>;
   writeSourceFile(request: WriteSourceFileRequest): Promise<WriteSourceFileResult>;
   readPdfBytes(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<Uint8Array>;
+  readPreviewAsset(canonicalPath: string, owningBinding: ChatWorkspaceBinding): Promise<PreviewAssetPayload>;
   openIsolatedView(params: {
     tabKey: string;
     kind: "html-preview" | "browser";

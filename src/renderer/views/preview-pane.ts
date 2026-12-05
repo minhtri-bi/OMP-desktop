@@ -1,50 +1,38 @@
-import type { ChatWorkspaceBinding, SourceFileContent } from "../../shared/contracts";
 import { normalizeBrowserUrlInput } from "../../shared/localhost-detector";
 import {
   getActiveTab,
   type OpenFileReferenceParams,
   type OpenTab,
   type ShellContext,
+  type ShellElements,
 } from "../state/shell-state";
 import { renderGitDiffContent } from "./git-diff-viewer";
+import {
+  renderBinaryFileNotice,
+  renderDocxPreview,
+  renderImagePreview,
+  renderMarkdownLivePreview,
+  renderSpreadsheetPreview,
+  revokeTabMediaResources,
+} from "./media-preview";
+import {
+  computeSourceReadOnlyReason,
+  mountSourceTabEditor,
+  reloadSourceTab,
+  revertSourceTab,
+  saveSourceTab,
+} from "./source-preview-actions";
 import { renderTerminalTab } from "./terminal-pane";
 
-function computeSourceReadOnlyReason(owningBinding: ChatWorkspaceBinding, sourceData: SourceFileContent): string | null {
-  if (owningBinding.kind === "standalone") return "Read-only (attached)";
-  if (sourceData.truncated) return "Read-only (>2 MB truncated)";
-  return null;
-}
+export { reloadSourceTab, revertSourceTab, saveSourceTab };
 
-function mountSourceTabEditor(ctx: ShellContext, tab: OpenTab): void {
-  ctx.sourceEditor.mountTab(tab, {
-    onDocChanged: (tabKey, content, lineCount) => {
-      const target = ctx.state.openTabs.find((t) => t.tabKey === tabKey);
-      if (!target || !target.sourceData) return;
-      target.draftContent = content;
-      const nextDirty = content !== target.sourceData.content;
-      const dirtyChanged = nextDirty !== Boolean(target.dirty);
-      target.dirty = nextDirty;
-      if (dirtyChanged) {
-        ctx.renderTabStrip();
-        if (ctx.state.activeTabKey === target.tabKey) {
-          ctx.renderToolbar(target);
-        }
-      } else if (ctx.state.activeTabKey === target.tabKey) {
-        const metaEl = ctx.els.previewToolbarEl.querySelector<HTMLElement>(
-          '[data-testid="source-meta"]',
-        );
-        if (metaEl) {
-          const anchorText = target.descriptor?.anchor
-            ? ` · L${target.descriptor.anchor.startLine}${target.descriptor.anchor.endLine ? `-L${target.descriptor.anchor.endLine}` : ""}`
-            : "";
-          metaEl.textContent = `${target.sourceData.language} · ${lineCount} lines${anchorText}`;
-        }
-      }
-    },
-    onSaveRequested: (tabKey) => {
-      void ctx.saveSourceTab(tabKey);
-    },
-  });
+function hideAllPreviewContainers(els: ShellElements): void {
+  els.sourceViewerEl.classList.add("hidden");
+  els.mediaPreviewEl.classList.add("hidden");
+  els.gitDiffViewerEl.classList.add("hidden");
+  els.terminalViewerEl.classList.add("hidden");
+  els.pdfViewerEl.classList.add("hidden");
+  els.isolatedViewHostEl.classList.add("hidden");
 }
 
 export function getIsolatedHostBounds(ctx: ShellContext): {
@@ -166,7 +154,8 @@ export async function openFileReference(
   if (existing) {
     if (params.anchor && existing.descriptor) {
       existing.descriptor.anchor = params.anchor;
-      if (existing.kind === "source") {
+      if (existing.kind === "source" && !existing.sourceData?.isBinary) {
+        existing.markdownViewMode = existing.sourceData?.language === "markdown" ? "source" : undefined;
         ctx.sourceEditor.updateAnchor(existing.tabKey, params.anchor);
       }
     }
@@ -184,150 +173,58 @@ export async function openFileReference(
     allowExternalNetwork: false,
   };
 
-  if (descriptor.viewerKind === "source") {
-    newTab.sourceData = await api.readSourceFile(descriptor.canonicalPath, params.owningBinding);
-    newTab.draftContent = newTab.sourceData.content;
-    newTab.dirty = false;
-    newTab.saving = false;
-    newTab.saveConflict = null;
-    newTab.readOnlyReason = computeSourceReadOnlyReason(params.owningBinding, newTab.sourceData);
-    newTab.externallyModified = false;
-  } else if (descriptor.viewerKind === "pdf") {
-    newTab.pdfBytes = await api.readPdfBytes(descriptor.canonicalPath, params.owningBinding);
-    newTab.pdfPage = 1;
-    newTab.pdfZoom = 1.0;
-  } else if (descriptor.viewerKind === "html-isolated-browser") {
-    newTab.browserUrl = descriptor.isolatedPreviewUrl;
-    newTab.allowExternalNetwork = false;
+  try {
+    if (descriptor.viewerKind === "source") {
+      newTab.sourceData = await api.readSourceFile(descriptor.canonicalPath, params.owningBinding);
+      newTab.draftContent = newTab.sourceData.content;
+      newTab.dirty = false;
+      newTab.saving = false;
+      newTab.saveConflict = null;
+      newTab.readOnlyReason = computeSourceReadOnlyReason(params.owningBinding, newTab.sourceData);
+      newTab.externallyModified = false;
+      if (newTab.sourceData.language === "markdown" && !newTab.sourceData.isBinary) {
+        newTab.markdownViewMode = "source";
+      }
+    } else if (descriptor.viewerKind === "pdf") {
+      newTab.pdfBytes = await api.readPdfBytes(descriptor.canonicalPath, params.owningBinding);
+      newTab.pdfPage = 1;
+      newTab.pdfZoom = 1.0;
+    } else if (
+      descriptor.viewerKind === "image" ||
+      descriptor.viewerKind === "spreadsheet" ||
+      descriptor.viewerKind === "docx"
+    ) {
+      const asset = await api.readPreviewAsset(descriptor.canonicalPath, params.owningBinding);
+      if (asset.kind === "image") {
+        const blobBytes = new Uint8Array(asset.bytes);
+        const blob = new Blob([blobBytes], { type: asset.mimeType });
+        newTab.imageData = {
+          mimeType: asset.mimeType,
+          byteLength: asset.byteLength,
+          blobUrl: URL.createObjectURL(blob),
+        };
+        newTab.imageZoom = "fit";
+      } else if (asset.kind === "spreadsheet") {
+        newTab.spreadsheetData = asset;
+        newTab.activeSheetIndex = 0;
+      } else if (asset.kind === "docx") {
+        newTab.docxData = asset;
+      }
+    } else if (descriptor.viewerKind === "html-isolated-browser") {
+      newTab.browserUrl = descriptor.isolatedPreviewUrl;
+      newTab.allowExternalNetwork = false;
+    }
+  } catch (err) {
+    revokeTabMediaResources(newTab);
+    ctx.showError(
+      "PREVIEW_LOAD_ERROR",
+      `Could not open "${title}": ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return;
   }
 
   state.openTabs.push(newTab);
   await ctx.activateTab(newTab.tabKey);
-}
-
-export async function reloadSourceTab(ctx: ShellContext, tabKey: string): Promise<void> {
-  const { state, api } = ctx;
-  const tab = state.openTabs.find((t) => t.tabKey === tabKey);
-  if (!tab || tab.kind !== "source" || !tab.descriptor || !tab.owningBinding) {
-    return;
-  }
-
-  try {
-    const fresh = await api.readSourceFile(tab.descriptor.canonicalPath, tab.owningBinding);
-    tab.sourceData = fresh;
-    tab.draftContent = fresh.content;
-    tab.dirty = false;
-    tab.externallyModified = false;
-    tab.saveConflict = null;
-    tab.readOnlyReason = computeSourceReadOnlyReason(tab.owningBinding, fresh);
-    ctx.sourceEditor.replaceDocument(tab, fresh.content);
-    ctx.clearError();
-    ctx.renderTabStrip();
-    if (state.activeTabKey === tab.tabKey) {
-      ctx.renderToolbar(tab);
-      ctx.renderConflictBanner(tab);
-    }
-  } catch (err) {
-    ctx.showError(
-      "MISSING_FILE",
-      `Could not reload "${tab.title}": ${err instanceof Error ? err.message : String(err)}`,
-    );
-  }
-}
-
-export async function saveSourceTab(
-  ctx: ShellContext,
-  tabKey: string,
-  options?: { forceOverwrite?: boolean },
-): Promise<void> {
-  const { state, api } = ctx;
-  const tab = state.openTabs.find((t) => t.tabKey === tabKey);
-  if (
-    !tab ||
-    tab.kind !== "source" ||
-    !tab.descriptor ||
-    !tab.owningBinding ||
-    !tab.sourceData ||
-    tab.saving ||
-    tab.readOnlyReason
-  ) {
-    return;
-  }
-  if (!options?.forceOverwrite && !tab.dirty && !tab.saveConflict) {
-    return;
-  }
-
-  const content = ctx.sourceEditor.getContent(tabKey) ?? tab.draftContent ?? tab.sourceData.content;
-  tab.saving = true;
-  if (state.activeTabKey === tab.tabKey) {
-    ctx.renderToolbar(tab);
-  }
-
-  try {
-    const res = await api.writeSourceFile({
-      canonicalPath: tab.descriptor.canonicalPath,
-      owningBinding: tab.owningBinding,
-      content,
-      expectedMtimeMs: tab.sourceData.mtimeMs,
-      expectedContentHash: tab.sourceData.contentHash,
-      forceOverwrite: options?.forceOverwrite,
-    });
-
-    if (res.ok) {
-      tab.sourceData = {
-        ...tab.sourceData,
-        content,
-        mtimeMs: res.mtimeMs,
-        contentHash: res.contentHash,
-        lineCount: res.lineCount,
-      };
-      tab.draftContent = content;
-      tab.dirty = false;
-      tab.externallyModified = false;
-      tab.saveConflict = null;
-      tab.recentlySavedAt = Date.now();
-      ctx.clearError();
-      void ctx.renderGitRail();
-    } else if (res.code === "CONFLICT") {
-      tab.saveConflict = {
-        diskMtimeMs: res.diskMtimeMs,
-        message: res.message,
-      };
-      tab.externallyModified = true;
-    } else {
-      ctx.showError(res.code, res.message);
-    }
-  } catch (err) {
-    ctx.showError(
-      "WRITE_FAILED",
-      `Could not save "${tab.title}": ${err instanceof Error ? err.message : String(err)}`,
-    );
-  } finally {
-    tab.saving = false;
-    ctx.renderTabStrip();
-    if (state.activeTabKey === tab.tabKey) {
-      ctx.renderToolbar(tab);
-      ctx.renderConflictBanner(tab);
-    }
-  }
-}
-
-export function revertSourceTab(ctx: ShellContext, tabKey: string): void {
-  const { state } = ctx;
-  const tab = state.openTabs.find((t) => t.tabKey === tabKey);
-  if (!tab || tab.kind !== "source" || !tab.sourceData) {
-    return;
-  }
-  tab.draftContent = tab.sourceData.content;
-  tab.dirty = false;
-  tab.saveConflict = null;
-  ctx.sourceEditor.replaceDocument(tab, tab.sourceData.content);
-  ctx.clearError();
-  ctx.renderTabStrip();
-  if (state.activeTabKey === tab.tabKey) {
-    ctx.renderToolbar(tab);
-    ctx.renderConflictBanner(tab);
-  }
 }
 
 export async function openBrowserTab(ctx: ShellContext, initialUrl = "about:blank"): Promise<void> {
@@ -361,11 +258,8 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
     els.breadcrumbsBarEl.classList.add("hidden");
     els.previewToolbarEl.classList.add("hidden");
     ctx.renderConflictBanner(undefined);
-    els.sourceViewerEl.classList.add("hidden");
-    els.gitDiffViewerEl.classList.add("hidden");
-    els.terminalViewerEl.classList.add("hidden");
-    els.pdfViewerEl.classList.add("hidden");
-    els.isolatedViewHostEl.classList.add("hidden");
+    hideAllPreviewContainers(els);
+    els.mediaPreviewEl.replaceChildren();
     els.previewEmptyEl.classList.remove("hidden");
     return;
   }
@@ -377,21 +271,33 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
 
   if (tab.kind === "source") {
     await api.hideIsolatedViews();
-    els.gitDiffViewerEl.classList.add("hidden");
-    els.terminalViewerEl.classList.add("hidden");
-    els.pdfViewerEl.classList.add("hidden");
-    els.isolatedViewHostEl.classList.add("hidden");
-    els.sourceViewerEl.classList.remove("hidden");
-    mountSourceTabEditor(ctx, tab);
+    hideAllPreviewContainers(els);
+    if (tab.sourceData?.isBinary) {
+      els.mediaPreviewEl.classList.remove("hidden");
+      renderBinaryFileNotice(ctx, tab);
+    } else if (tab.sourceData?.language === "markdown" && tab.markdownViewMode === "preview") {
+      els.mediaPreviewEl.classList.remove("hidden");
+      renderMarkdownLivePreview(ctx, tab);
+    } else {
+      els.sourceViewerEl.classList.remove("hidden");
+      mountSourceTabEditor(ctx, tab);
+    }
+    return;
+  }
+
+  if (tab.kind === "image" || tab.kind === "spreadsheet" || tab.kind === "docx") {
+    await api.hideIsolatedViews();
+    hideAllPreviewContainers(els);
+    els.mediaPreviewEl.classList.remove("hidden");
+    if (tab.kind === "image") renderImagePreview(ctx, tab);
+    else if (tab.kind === "spreadsheet") renderSpreadsheetPreview(ctx, tab);
+    else renderDocxPreview(ctx, tab);
     return;
   }
 
   if (tab.kind === "git-diff") {
     await api.hideIsolatedViews();
-    els.sourceViewerEl.classList.add("hidden");
-    els.terminalViewerEl.classList.add("hidden");
-    els.pdfViewerEl.classList.add("hidden");
-    els.isolatedViewHostEl.classList.add("hidden");
+    hideAllPreviewContainers(els);
     els.gitDiffViewerEl.classList.remove("hidden");
     renderGitDiffContent(ctx, tab);
     return;
@@ -399,10 +305,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
 
   if (tab.kind === "terminal") {
     await api.hideIsolatedViews();
-    els.sourceViewerEl.classList.add("hidden");
-    els.gitDiffViewerEl.classList.add("hidden");
-    els.pdfViewerEl.classList.add("hidden");
-    els.isolatedViewHostEl.classList.add("hidden");
+    hideAllPreviewContainers(els);
     els.terminalViewerEl.classList.remove("hidden");
     renderTerminalTab(ctx, tab);
     return;
@@ -410,11 +313,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
 
   if (tab.kind === "pdf") {
     await api.hideIsolatedViews();
-    els.sourceViewerEl.classList.add("hidden");
-    els.gitDiffViewerEl.classList.add("hidden");
-    els.terminalViewerEl.classList.add("hidden");
-    els.isolatedViewHostEl.classList.add("hidden");
-    els.pdfViewerEl.classList.add("hidden");
+    hideAllPreviewContainers(els);
     await pdfController.destroy();
     if (tab.pdfBytes) {
       try {
@@ -439,10 +338,7 @@ export async function activateTab(ctx: ShellContext, tabKey: string | null): Pro
   }
 
   if (tab.kind === "html-isolated-browser" || tab.kind === "browser") {
-    els.sourceViewerEl.classList.add("hidden");
-    els.gitDiffViewerEl.classList.add("hidden");
-    els.terminalViewerEl.classList.add("hidden");
-    els.pdfViewerEl.classList.add("hidden");
+    hideAllPreviewContainers(els);
     delete els.isolatedViewHostEl.dataset.viewReady;
     els.isolatedViewHostEl.classList.remove("hidden");
     // Wait one layout frame so isolatedViewHostEl has final non-zero bounds
@@ -479,6 +375,7 @@ export async function closeTab(ctx: ShellContext, tabKey: string): Promise<void>
   if (removed && removed.kind === "source") {
     ctx.sourceEditor.disposeTab(tabKey);
   }
+  revokeTabMediaResources(removed);
   if (removed && removed.kind === "terminal" && removed.terminalSessionId) {
     await api.killTerminalSession(removed.terminalSessionId);
   }

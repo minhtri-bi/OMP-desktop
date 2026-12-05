@@ -173,7 +173,7 @@
                 id="composer-input"
                 class="composer-input"
                 rows="2"
-                placeholder="Message OMP (runtime approval mode: always-ask)..."
+                placeholder="Message OMP — Enter to send · Shift+Enter for newline"
                 data-testid="composer-input"
               ></textarea>
               <div class="composer-actions">
@@ -226,7 +226,7 @@
             <div id="preview-empty" class="preview-empty" data-testid="preview-empty">
               <p class="preview-empty-title">Click any file chip or link in chat</p>
               <p class="preview-empty-sub">
-                PDFs, source files, interactive HTML pages, and isolated browser tabs open side-by-side here while chat stays visible.
+                PDFs, images, spreadsheets, Word docs, Markdown, source files, HTML previews, and browser tabs open side-by-side here while chat stays visible.
               </p>
             </div>
 
@@ -238,6 +238,8 @@
             ></div>
 
             <div id="source-viewer" class="source-viewer hidden" data-testid="source-viewer"></div>
+
+            <div id="media-preview-viewer" class="media-preview-viewer hidden" data-testid="media-preview-viewer"></div>
 
             <div id="git-diff-viewer" class="git-diff-viewer hidden" data-testid="git-diff-viewer"></div>
 

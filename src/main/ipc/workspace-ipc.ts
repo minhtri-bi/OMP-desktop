@@ -8,6 +8,7 @@ import type {
   FolderEntry,
   MessageFileLinkRequest,
   PathResolutionResult,
+  PreviewAssetPayload,
   SourceFileContent,
   WorkspaceDescriptor,
   WorkspaceSearchResult,
@@ -24,6 +25,7 @@ import {
   resolveMessageFileLink,
 } from "../path-resolver";
 import type { IsolatedPreviewManager } from "../preview-manager";
+import { detectBinaryBuffer, readPreviewAssetFile } from "../office-preview";
 import { computeContentHash, writeWorkspaceSourceFile } from "../workspace-file-writer";
 import { searchWorkspaceFiles } from "../workspace-search";
 
@@ -39,14 +41,18 @@ function languageForPath(filePath: string): string {
     ".mjs": "javascript",
     ".json": "json",
     ".md": "markdown",
+    ".markdown": "markdown",
     ".yml": "yaml",
     ".yaml": "yaml",
     ".ps1": "powershell",
     ".html": "html",
     ".htm": "html",
+    ".svg": "html",
     ".css": "css",
     ".py": "python",
     ".rs": "rust",
+    ".csv": "plaintext",
+    ".tsv": "plaintext",
     ".txt": "plaintext",
   };
   return map[ext] ?? "plaintext";
@@ -275,17 +281,41 @@ export function registerWorkspaceIpcHandlers(deps: {
     (_event, canonicalPath: string, owningBinding: ChatWorkspaceBinding): SourceFileContent => {
       const safePath = authorizeFileAccess(canonicalPath, owningBinding);
       const stat = fs.statSync(safePath);
-      const truncated = stat.size > MAX_SOURCE_BYTES;
+      const displayPath =
+        owningBinding.kind === "project"
+          ? path.relative(canonicalizeExistingPath(owningBinding.workspaceRoot), safePath).replace(/\\/g, "/")
+          : path.basename(safePath);
       const fd = fs.openSync(safePath, "r");
       try {
+        const probeLen = Math.min(stat.size, 8_192);
+        const probeBuf = Buffer.alloc(probeLen);
+        if (probeLen > 0) {
+          fs.readSync(fd, probeBuf, 0, probeLen, 0);
+        }
+        if (detectBinaryBuffer(probeBuf)) {
+          return {
+            canonicalPath: safePath,
+            displayPath,
+            language: "binary",
+            content: "",
+            lineCount: 0,
+            truncated: false,
+            isBinary: true,
+            byteLength: stat.size,
+            mtimeMs: stat.mtimeMs,
+          };
+        }
+
+        const truncated = stat.size > MAX_SOURCE_BYTES;
         const len = Math.min(stat.size, MAX_SOURCE_BYTES);
         const buf = Buffer.alloc(len);
-        fs.readSync(fd, buf, 0, len, 0);
+        if (len <= probeLen) {
+          probeBuf.copy(buf, 0, 0, len);
+        } else {
+          probeBuf.copy(buf, 0, 0, probeLen);
+          fs.readSync(fd, buf, probeLen, len - probeLen, probeLen);
+        }
         const content = buf.toString("utf8");
-        const displayPath =
-          owningBinding.kind === "project"
-            ? path.relative(canonicalizeExistingPath(owningBinding.workspaceRoot), safePath).replace(/\\/g, "/")
-            : path.basename(safePath);
         return {
           canonicalPath: safePath,
           displayPath,
@@ -293,6 +323,8 @@ export function registerWorkspaceIpcHandlers(deps: {
           content,
           lineCount: content.split(/\r?\n/).length,
           truncated,
+          isBinary: false,
+          byteLength: stat.size,
           mtimeMs: stat.mtimeMs,
           contentHash: truncated ? undefined : computeContentHash(buf),
         };
@@ -317,6 +349,18 @@ export function registerWorkspaceIpcHandlers(deps: {
         throw new Error("PDF exceeds maximum preview size limit.");
       }
       return new Uint8Array(fs.readFileSync(safePath));
+    },
+  );
+
+  ipcMain.handle(
+    "omp-desktop:read-preview-asset",
+    (_event, canonicalPath: string, owningBinding: ChatWorkspaceBinding): PreviewAssetPayload => {
+      const safePath = authorizeFileAccess(canonicalPath, owningBinding);
+      const displayPath =
+        owningBinding.kind === "project"
+          ? path.relative(canonicalizeExistingPath(owningBinding.workspaceRoot), safePath).replace(/\\/g, "/")
+          : path.basename(safePath);
+      return readPreviewAssetFile(safePath, displayPath);
     },
   );
 

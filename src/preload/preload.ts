@@ -49,6 +49,8 @@ const bridge: DesktopBridgeApi = {
     ipcRenderer.invoke("omp-desktop:write-source", request),
   readPdfBytes: (canonicalPath: string, owningBinding: ChatWorkspaceBinding) =>
     ipcRenderer.invoke("omp-desktop:read-pdf-bytes", canonicalPath, owningBinding),
+  readPreviewAsset: (canonicalPath: string, owningBinding: ChatWorkspaceBinding) =>
+    ipcRenderer.invoke("omp-desktop:read-preview-asset", canonicalPath, owningBinding),
   openIsolatedView: (params) => ipcRenderer.invoke("omp-desktop:open-isolated-view", params),
   setIsolatedViewBounds: (tabKey: string, bounds: PreviewBounds) =>
     ipcRenderer.invoke("omp-desktop:set-isolated-view-bounds", tabKey, bounds),

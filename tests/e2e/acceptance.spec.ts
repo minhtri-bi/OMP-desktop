@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
 let tempBase: string;
@@ -2194,5 +2195,278 @@ test("Slice 6A (ACC-17 & ACC-18): OMP CLI discovery wizard, custom path save, id
   } finally {
     await app6a.close();
     fs.rmSync(stage6aDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});
+
+function buildMinimalZipBuffer(entries: ReadonlyArray<{ name: string; content: string }>): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, "utf8");
+    const rawBuf = Buffer.from(entry.content, "utf8");
+    const payload = zlib.deflateRawSync(rawBuf);
+
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
+    local.writeUInt32LE(payload.length, 18);
+    local.writeUInt32LE(rawBuf.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    nameBuf.copy(local, 30);
+    localParts.push(local, payload);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt32LE(payload.length, 20);
+    central.writeUInt32LE(rawBuf.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+    centralParts.push(central);
+    offset += local.length + payload.length;
+  }
+  const centralDir = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralDir.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, centralDir, eocd]);
+}
+
+test("Stage 6D: Enter-to-send (IME/Shift+Enter safe) and live image, spreadsheet, DOCX, Markdown, and binary previews", async () => {
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-6d-"));
+  const userData6d = path.join(stageDir, "user-data");
+  const wsDir = path.join(stageDir, "rich-preview-ws");
+  fs.mkdirSync(userData6d, { recursive: true });
+  fs.mkdirSync(wsDir, { recursive: true });
+
+  // 1x1 valid PNG
+  const pngBytes = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+    "base64",
+  );
+  fs.writeFileSync(path.join(wsDir, "sample.png"), pngBytes);
+
+  // Multi-sheet .xlsx
+  const xlsxBuf = buildMinimalZipBuffer([
+    {
+      name: "xl/workbook.xml",
+      content: `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Overview" sheetId="1" r:id="rId1"/><sheet name="Breakdown" sheetId="2" r:id="rId2"/></sheets></workbook>`,
+    },
+    {
+      name: "xl/_rels/workbook.xml.rels",
+      content: `<?xml version="1.0" encoding="UTF-8"?><Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Target="worksheets/sheet2.xml"/></Relationships>`,
+    },
+    {
+      name: "xl/sharedStrings.xml",
+      content: `<?xml version="1.0" encoding="UTF-8"?><sst><si><t>Quarter</t></si><si><t>Revenue</t></si><si><t>Q1</t></si><si><t>Region</t></si><si><t>APAC</t></si></sst>`,
+    },
+    {
+      name: "xl/worksheets/sheet1.xml",
+      content: `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2"><v>98500</v></c></row></sheetData></worksheet>`,
+    },
+    {
+      name: "xl/worksheets/sheet2.xml",
+      content: `<?xml version="1.0" encoding="UTF-8"?><worksheet><sheetData><row r="1"><c r="A1" t="s"><v>3</v></c><c r="B1" t="inlineStr"><is><t>Status</t></is></c></row><row r="2"><c r="A2" t="s"><v>4</v></c><c r="B2" t="inlineStr"><is><t>Growing</t></is></c></row></sheetData></worksheet>`,
+    },
+  ]);
+  fs.writeFileSync(path.join(wsDir, "financials.xlsx"), xlsxBuf);
+
+  // CSV file
+  fs.writeFileSync(path.join(wsDir, "metrics.csv"), "Metric,Value\nLatency,14ms\nErrors,0\n", "utf8");
+
+  // DOCX file
+  const docxBuf = buildMinimalZipBuffer([
+    {
+      name: "word/document.xml",
+      content: `<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Project Proposal</w:t></w:r></w:p><w:p><w:r><w:t>Clean declarative Word preview without raw PK bytes.</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Phase</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Desktop</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Stage 6D</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`,
+    },
+  ]);
+  fs.writeFileSync(path.join(wsDir, "proposal.docx"), docxBuf);
+
+  // Markdown file
+  fs.writeFileSync(
+    path.join(wsDir, "guide.md"),
+    "# Live Guide\n\nThis has **bold text** and `inline_code`.\n\n> Quoted callout\n\n- Alpha\n- Beta\n\n| Col | Val |\n| --- | --- |\n| Key | 42 |\n\n```ts\nconst ok = true;\n```\n",
+    "utf8",
+  );
+
+  // Unknown binary file (PK header + NUL bytes)
+  fs.writeFileSync(path.join(wsDir, "blob.bin"), Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00, 0xff, 0xfe]));
+
+  // Mock OMP script for Enter-to-send verification
+  const mockOmpScript = path.join(stageDir, "mock-omp-6d.cjs");
+  fs.writeFileSync(
+    mockOmpScript,
+    `
+const readline = require("node:readline");
+const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\\n");
+send({
+  type: "ready",
+  protocolVersion: 1,
+  supportedProtocolVersions: [1, 2],
+  maxFrameBytes: 1048576,
+  maxReassembledFrameBytes: 67108864,
+  supportsBashExcludeFromContext: true,
+});
+const rl = readline.createInterface({ input: process.stdin });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.type === "negotiate_protocol") {
+    send({ id: msg.id, type: "response", command: "negotiate_protocol", success: true, data: { protocolVersion: 2 } });
+  } else if (msg.type === "prompt") {
+    send({ id: msg.id, type: "response", command: "prompt", success: true, data: { agentInvoked: true } });
+    send({
+      type: "message_end",
+      message: { role: "assistant", content: [{ type: "text", text: "ECHO_6D:" + msg.message }] },
+    });
+    send({ type: "prompt_result", id: msg.id, agentInvoked: true, status: "completed", sessionSettled: true });
+  }
+});
+rl.on("close", () => process.exit(0));
+`,
+    "utf8",
+  );
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const app6d = await electron.launch({
+    args: launchArgs,
+    env: {
+      ...process.env,
+      OMP_DESKTOP_FIXTURE_ROOT: fixtureCopyRoot,
+      OMP_DESKTOP_USER_DATA: userData6d,
+      OMP_DESKTOP_OMP_PATH: process.execPath,
+      OMP_DESKTOP_OMP_ARGS_PREFIX: JSON.stringify([mockOmpScript]),
+    },
+  });
+
+  try {
+    const win = await app6d.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+
+    await app6d.evaluate(({ dialog }, targetDir) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [targetDir] });
+    }, wsDir);
+
+    await win.getByTestId("open-folder-btn").click();
+    await expect(win.getByTestId("explorer-heading")).toHaveText("Explorer · rich-preview-ws");
+
+    // 1. Enter-to-send: Shift+Enter inserts newline, IME composing does NOT submit, plain Enter submits, Ctrl+Enter submits
+    const composer = win.getByTestId("composer-input");
+    await composer.focus();
+    await composer.type("line1");
+    await win.keyboard.press("Shift+Enter");
+    await composer.type("line2");
+    await expect(composer).toHaveValue("line1\nline2");
+
+    // Simulate IME composition Enter (Vietnamese Telex/VNI) — must NOT submit
+    await composer.evaluate((el) => {
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true }));
+    });
+    await expect(composer).toHaveValue("line1\nline2");
+
+    // Plain Enter submits!
+    await win.keyboard.press("Enter");
+    await expect(composer).toHaveValue("");
+    await expect(win.getByTestId("chat-transcript")).toContainText("ECHO_6D:line1\nline2");
+
+    // Ctrl+Enter still submits too
+    await composer.fill("ctrl-enter-prompt");
+    await composer.focus();
+    await win.keyboard.press("Control+Enter");
+    await expect(composer).toHaveValue("");
+    await expect(win.getByTestId("chat-transcript")).toContainText("ECHO_6D:ctrl-enter-prompt");
+
+    // 2. Live Image preview (.png): Blob URL, natural dimensions badge, zoom controls, clean revoke on close
+    await win.getByTestId("tree-entry-sample.png").click();
+    await expect(win.getByTestId("image-viewer")).toBeVisible();
+    await expect(win.getByTestId("source-viewer")).toBeHidden();
+    const imgEl = win.getByTestId("image-preview-img");
+    await expect(imgEl).toBeVisible();
+    await expect(win.getByTestId("image-dimensions")).toContainText("1 × 1 · PNG");
+    const blobUrl = await imgEl.getAttribute("src");
+    expect(blobUrl?.startsWith("blob:")).toBe(true);
+
+    await expect(win.getByTestId("image-zoom-indicator")).toHaveText("Fit");
+    await win.getByTestId("image-zoom-100").click();
+    await expect(win.getByTestId("image-zoom-indicator")).toHaveText("100%");
+    await win.getByTestId("image-zoom-in").click();
+    await expect(win.getByTestId("image-zoom-indicator")).toHaveText("125%");
+    await win.getByTestId("image-zoom-fit").click();
+    await expect(win.getByTestId("image-zoom-indicator")).toHaveText("Fit");
+
+    // Close image tab and confirm Blob URL was revoked cleanly
+    await win.locator('#tab-strip .tab-item.active button[aria-label^="Close"]').click();
+    const blobStillAlive = await win.evaluate(async (url) => {
+      try {
+        await fetch(url);
+        return true;
+      } catch {
+        return false;
+      }
+    }, blobUrl!);
+    expect(blobStillAlive).toBe(false);
+
+    // 3. Live Spreadsheet preview (.xlsx) with multi-sheet switching
+    await win.getByTestId("tree-entry-financials.xlsx").click();
+    await expect(win.getByTestId("spreadsheet-viewer")).toBeVisible();
+    await expect(win.getByTestId("spreadsheet-table")).toContainText("Quarter");
+    await expect(win.getByTestId("spreadsheet-table")).toContainText("98500");
+    await expect(win.getByTestId("spreadsheet-meta")).toContainText("XLSX · Overview");
+
+    await win.getByTestId("sheet-tab-1").click();
+    await expect(win.getByTestId("spreadsheet-table")).toContainText("APAC");
+    await expect(win.getByTestId("spreadsheet-table")).toContainText("Growing");
+    await expect(win.getByTestId("spreadsheet-meta")).toContainText("XLSX · Breakdown");
+
+    // 4. CSV live spreadsheet preview + Edit Source switch
+    await win.getByTestId("tree-entry-metrics.csv").click();
+    await expect(win.getByTestId("spreadsheet-viewer")).toBeVisible();
+    await expect(win.getByTestId("spreadsheet-table")).toContainText("Latency");
+    await win.getByTestId("spreadsheet-view-source-btn").click();
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+    await expect(win.getByTestId("source-viewer")).toContainText("Latency,14ms");
+
+    // 5. Live DOCX preview
+    await win.getByTestId("tree-entry-proposal.docx").click();
+    await expect(win.getByTestId("docx-viewer")).toBeVisible();
+    await expect(win.getByTestId("docx-viewer").locator("h1")).toHaveText("Project Proposal");
+    await expect(win.getByTestId("docx-viewer")).toContainText("Clean declarative Word preview");
+    await expect(win.getByTestId("docx-viewer").locator("table")).toContainText("Stage 6D");
+
+    // 6. Markdown Source / Preview toggle
+    await win.getByTestId("tree-entry-guide.md").click();
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+    await win.getByTestId("markdown-preview-btn").click();
+    await expect(win.getByTestId("source-viewer")).toBeHidden();
+    await expect(win.getByTestId("markdown-preview")).toBeVisible();
+    await expect(win.getByTestId("markdown-preview").locator("h1")).toHaveText("Live Guide");
+    await expect(win.getByTestId("markdown-preview").locator("strong")).toHaveText("bold text");
+    await expect(win.getByTestId("markdown-preview").locator("code.md-inline-code")).toHaveText("inline_code");
+    await expect(win.getByTestId("markdown-preview").locator("blockquote")).toContainText("Quoted callout");
+    await expect(win.getByTestId("markdown-preview").locator("table")).toContainText("42");
+
+    await win.getByTestId("markdown-source-btn").click();
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+
+    // 7. Unknown binary file safety guard (no CodeMirror binary dump)
+    await win.getByTestId("tree-entry-blob.bin").click();
+    await expect(win.getByTestId("binary-file-notice")).toBeVisible();
+    await expect(win.getByTestId("source-viewer")).toBeHidden();
+    await expect(win.getByTestId("source-readonly-badge")).toHaveText("Read-only (binary)");
+  } finally {
+    await app6d.close();
+    fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   }
 });
