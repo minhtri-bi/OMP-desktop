@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, session } from "electron";
 import type {
   ChatMessage,
   HostOpenPreviewEvent,
@@ -18,6 +18,7 @@ import { registerTerminalIpcHandlers } from "./ipc/terminal-ipc";
 import { registerWorkspaceIpcHandlers } from "./ipc/workspace-ipc";
 import { IsolatedPreviewManager, registerPreviewProtocolScheme } from "./preview-manager";
 import { OmpSessionRegistry } from "./session-registry";
+import { installShellCspHeaderGuard } from "./shell-security";
 import { TerminalSessionManager } from "./terminal-manager";
 import { WorkspaceWatcherManager } from "./workspace-watcher";
 
@@ -192,6 +193,7 @@ if (!hasSingleInstanceLock) {
   });
 
   app.whenReady().then(async () => {
+    installShellCspHeaderGuard(session.defaultSession);
     store.initStore(app.getPath("userData"));
     store.initializeFixtureOrDefaultState(path.resolve(__dirname, "..", ".."));
     workspaceWatcher.syncWorkspaces(store.workspaces.values());

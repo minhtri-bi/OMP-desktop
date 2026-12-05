@@ -483,6 +483,47 @@ function checkFileSizeRatchet(relPath, rawSource, errors) {
   }
 }
 
+function checkShellCsp(root, errors) {
+  const indexHtmlPath = path.join(root, "src/renderer/index.html");
+  if (!fs.existsSync(indexHtmlPath)) return;
+  const html = fs.readFileSync(indexHtmlPath, "utf8");
+  const metaTagMatch = /<meta\b[^>]*http-equiv\s*=\s*["']Content-Security-Policy["'][^>]*>/i.exec(html);
+  const cspMatch = metaTagMatch
+    ? /\bcontent\s*=\s*"([^"]+)"/i.exec(metaTagMatch[0]) ?? /\bcontent\s*=\s*'([^']+)'/i.exec(metaTagMatch[0])
+    : null;
+  if (!cspMatch) {
+    errors.push(
+      `[ARCH-06] src/renderer/index.html is missing a Content-Security-Policy <meta> tag. Fix: declare strict CSP per docs/decisions/packaging-and-fuses.md.`,
+    );
+    return;
+  }
+  const csp = cspMatch[1];
+  const requiredDirectives = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+  ];
+  for (const dir of requiredDirectives) {
+    if (!csp.includes(dir)) {
+      errors.push(
+        `[ARCH-06] src/renderer/index.html CSP must include "${dir}". Fix: tighten Content-Security-Policy per docs/decisions/packaging-and-fuses.md.`,
+      );
+    }
+  }
+  if (/'unsafe-eval'/i.test(csp)) {
+    errors.push(
+      `[ARCH-06] src/renderer/index.html CSP must not allow 'unsafe-eval'. Fix: remove 'unsafe-eval' from Content-Security-Policy.`,
+    );
+  }
+  const scriptSrc = /script-src\s+([^;]+)/i.exec(csp)?.[1] ?? "";
+  if (/'unsafe-inline'|https?:|\*/i.test(scriptSrc)) {
+    errors.push(
+      `[ARCH-06] src/renderer/index.html script-src ("${scriptSrc.trim()}") allows inline or remote scripts. Fix: restrict script-src strictly to 'self'.`,
+    );
+  }
+}
+
 function main() {
   const { root } = parseArgs(process.argv.slice(2));
   const srcDir = path.join(root, "src");
@@ -497,6 +538,7 @@ function main() {
     checkElectronSecurityAndApproval(file.relPath, code, errors);
     checkFileSizeRatchet(file.relPath, raw, errors);
   }
+  checkShellCsp(root, errors);
 
   if (errors.length > 0) {
     console.error(`Architecture fitness check failed (${errors.length} issue${errors.length === 1 ? "" : "s"}):`);
@@ -507,7 +549,7 @@ function main() {
   }
 
   console.log(
-    `Architecture fitness check passed (${files.length} source files verified across ARCH-01..ARCH-05).`,
+    `Architecture fitness check passed (${files.length} source files verified across ARCH-01..ARCH-06).`,
   );
 }
 
