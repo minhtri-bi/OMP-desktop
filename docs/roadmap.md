@@ -1,6 +1,6 @@
 # OMP Desktop Roadmap
 
-This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #17) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
+This roadmap is the version-controlled strategic plan for **OMP Desktop**, anchored to the actual repository state (`main` through merged PR #18) and calibrated against upstream [`can1357/oh-my-pi`](https://github.com/can1357/oh-my-pi) capabilities and ecosystem benchmarks.
 
 > **Coordination note:** This file defines stage order, frozen-contract gates, worktree slice boundaries, and acceptance criteria (`ACC-xx`). Live per-session task ownership stays in the primary checkout's gitignored `.omp/STATUS.md`, and live coordinator progress receipts stay in gitignored `.omp/roadmap/`.
 >
@@ -19,8 +19,8 @@ flowchart LR
     S25B["Stage 2.5B\nShell Modularization\n(PR #7) ✅"]
     S3["Stage 3\nWorkspace Dev Loop\n(PR #8-#12) ✅"]
     S4["Stage 4\nOMP v19.4+ Upgrade,\nForm Parser & Worktrees\n(PR #13-#15) ✅"]
-    S5["Stage 5\nVisible Browser Pro &\nNative Host Tools\n(5A-5B ✅, 5C Active) 🔜"]
-    S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC"]
+    S5["Stage 5\nVisible Browser Pro &\nNative Host Tools\n(PR #16-#18) ✅"]
+    S6["Stage 6\nWindows Packaging,\nFuses Audit & v1.0 RC\n(Slice 6A Active) 🔜"]
 
     S0 --> S25A --> S25B --> S3 --> S4 --> S5 --> S6
 ```
@@ -46,6 +46,7 @@ flowchart LR
 | **Stage 4 / Slice 4C — Multi-Session & Git Worktree Mission Control** | PR #15 (`ab4b39a`) | Shipped per-chat preview tab isolation (`ACC-12`), live sidebar status badges (`Idle`/`Streaming`/`Approval`), fail-closed `.worktrees/` Git worktree service (`workspace-worktree.ts`) and declarative `+ Worktree` modal (`worktree-modal.ts`), and `ACC-12` unit + Electron E2E coverage (77 unit tests, 9 E2E tests). |
 | **Stage 5 / Slice 5A — Visible Browser Pro** | PR #16 (`d991a3f`) | Shipped Browser Pro navigation toolbar (URL bar with bare `localhost:<port>` normalization, Back/Forward/Reload, isolated profile indicator `Isolated: browser-profiles`, per-tab detached DevTools toggle for browser & isolated HTML tabs), one-click localhost preview detection in terminal output and chat messages (`localhost-detector.ts`), and unit + Electron E2E coverage (80 unit tests, 10 E2E tests). |
 | **Stage 5 / Slice 5B — Opt-in Native Host Tools (`set_host_tools`)** | PR #17 (`d51812b`) | Froze [`docs/contracts/host-tools-bridge.md`](contracts/host-tools-bridge.md) (v1.0), added OMP `v19.4.4` `set_host_tools` / `host_tool_call` / `host_tool_result` RPC bridge, strict per-chat opt-in toggle (`Host Tools: Off`/`On`, fail-closed `HOST_TOOLS_DISABLED`), 2-tool allowlist (`desktop_open_preview` bounded by `resolveMessageFileLink` and per-chat `desktop_list_open_tabs`), and `ACC-15` unit + Electron E2E coverage (83 unit tests, 11 E2E tests). |
+| **Stage 5 / Slice 5C — Accessibility & Windows Z-Order Polish** | PR #18 (`42aa37f`) | Added shared modal/popover focus trap (`a11y-overlay.ts`), focus restoration, and guaranteed Windows `WebContentsView` airspace hide/restore across Quick Search (`Ctrl+P`/`Ctrl+K`), Breadcrumb Sibling Popover, Scoped Folder Popover, and Worktree Modal; added roving `tabindex` + `ArrowLeft`/`ArrowRight`/`Ctrl+Tab` keyboard tab navigation and `ACC-16` Electron E2E coverage (83 unit tests, 12 E2E tests). |
 
 ---
 
@@ -83,25 +84,29 @@ flowchart LR
 
 ---
 
-### Stage 5 — Visible Browser Pro, Localhost Preview & Native Host Tools
+### Stage 5 — Visible Browser Pro, Localhost Preview & Native Host Tools *(DONE — PR #16–#18)*
 - **Goal:** Maximize OMP Desktop's signature advantage: a full-featured isolated browser pane and a safe RPC Host Tools bridge allowing OMP to open and focus previews cleanly.
 - **Contract:** [`docs/contracts/host-tools-bridge.md`](contracts/host-tools-bridge.md) *(Frozen v1.0)* (`set_host_tools` allowlist, opt-in per-chat gate, and strict delegation through `resolveMessageFileLink`).
 - **Independent worktree slices:**
   1. **Slice 5A — Visible Browser Pro *(DONE — PR #16 `d991a3f`)*:** Full URL bar, Back/Forward/Reload, isolated profile indicator (`%LOCALAPPDATA%\OMPDesktop\browser-profiles\`), per-tab DevTools, and one-click `localhost:<port>` preview detection.
   2. **Slice 5B — Opt-in Native Host Tools (`set_host_tools`) *(DONE — PR #17 `d51812b`)*:** Expose `desktop_open_preview` and `desktop_list_open_tabs` so OMP can navigate the right-hand pane directly while remaining 100% bounded by the Main-process path resolver.
-  3. **Slice 5C — Accessibility & Windows Z-Order Polish *(Active Slice — `work/stage5c-a11y-zorder`)*:** Complete keyboard navigation, modal/popover focus traps, and verified Windows `WebContentsView` airspace/overlay handling.
+  3. **Slice 5C — Accessibility & Windows Z-Order Polish *(DONE — PR #18 `42aa37f`)*:** Complete keyboard navigation, modal/popover focus traps, and verified Windows `WebContentsView` airspace/overlay handling.
 - **New acceptance tests:**
   - `ACC-15`: `desktop_open_preview` rejects out-of-workspace/UNC/symlink paths and focuses the expected right-hand tab for valid workspace paths.
   - `ACC-16`: Shell modals, command palette, and breadcrumb popovers remain fully visible and interactive while a `WebContentsView` tab is active on Windows.
 
 ---
 
-### Stage 6 — Windows Packaging, Electron Fuses Audit & v1.0 Release Candidate
-- **Requires separate owner authorization** (packaging, signing, publishing, and deployment remain gated per [`.omp/AGENTS.md`](../.omp/AGENTS.md)).
-- **Scope:**
-  - Electron Fuses hardening (disable `RunAsNode` and `EnableNodeCliInspectArguments`; enforce `OnlyLoadAppFromAsar` and strict CSP).
-  - Idle `WebContentsView` hibernation and startup/RAM telemetry budget.
-  - Windows NSIS & Portable installers plus first-run `omp` CLI discovery wizard.
+### Stage 6 — Windows Packaging, Electron Fuses Audit & v1.0 Release Candidate *(Owner-Authorized Unsigned RC)*
+- **Authorization scope:** Explicit owner approval granted for unsigned local RC packaging (`@electron/fuses`, `electron-builder` NSIS + Portable `.exe`) without Authenticode signing or GitHub Release publishing (publishing and signing remain gated per [`.omp/AGENTS.md`](../.omp/AGENTS.md)).
+- **Independent worktree slices:**
+  1. **Slice 6A — First-Run `omp` CLI Discovery Wizard, Idle `WebContentsView` Hibernation & Telemetry *(Active Slice — `work/stage6a-discovery-hibernation`)*:** Discover/verify/persist local `omp` executable (`ACC-17`), hibernate idle background `WebContentsView` instances to reclaim RAM with transparent wake (`ACC-18`), and expose startup/RAM telemetry budgets.
+  2. **Slice 6B — Electron Fuses Hardening & Strict CSP Audit:** Accept `docs/decisions/packaging-and-fuses.md`, enforce locked Electron Fuse v1 policy (`RunAsNode=false`, `EnableNodeCliInspectArguments=false`, `OnlyLoadAppFromAsar=true`, etc.), tighten Main + `<meta>` CSP, and add `ARCH-06` + binary Fuses audit tests (`ACC-19`).
+  3. **Slice 6C — Windows NSIS & Portable Installers & `v1.0.0-rc.1`:** Configure `electron-builder` with `koffi` `asarUnpack` and mandatory `afterPack` Fuses lock/audit, verify real packaged Windows `.exe` binaries (`RunAsNode=false` runtime probe + NSIS/Portable installers), and wire CI unpacked packaging verification.
+- **New acceptance tests:**
+  - `ACC-17`: Missing `omp` CLI surfaces setup indicator and discovery wizard; saving a verified executable persists cleanly across probes.
+  - `ACC-18`: Idle background `WebContentsView` hibernates to 0 active views after idle threshold and wakes transparently when re-focused, with live startup/RAM telemetry.
+  - `ACC-19`: Packaged Windows binary enforces all required Electron Fuses (`RunAsNode=false`, `OnlyLoadAppFromAsar=true`, etc.) and strict shell CSP (`ARCH-06`).
 
 ---
 
