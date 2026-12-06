@@ -1,15 +1,7 @@
 import path from "node:path";
 import type {
-  ChatMessage,
-  ChatThread,
-  ClearContextResult,
-  OmpAdapterEvent,
-  OmpAvailableCommandsResult,
-  OmpDialogResponse,
-  OmpSessionSnapshot,
-  QueueActionResult,
-  RuntimeDiagnostics,
-  SessionStateResult,
+  ChatMessage, ChatThread, ClearContextResult, OmpAdapterEvent, OmpAvailableCommandsResult,
+  OmpDialogResponse, OmpSessionSnapshot, QueueActionResult, RuntimeDiagnostics, SessionStateResult,
 } from "../shared/contracts";
 import { parseReplyLinks } from "../shared/link-parser";
 import { extractAssistantText, extractStreamingUpdateText, isUserFacingOmpMessage } from "../shared/omp-message";
@@ -71,7 +63,8 @@ export class OmpSessionRegistry {
     const inflight = this.startingAdaptersByChatId.get(chatId);
     if (inflight) return inflight;
 
-    const startPromise = (async () => {
+    let startPromise!: Promise<OmpRuntimeAdapter>;
+    startPromise = (async () => {
       const canonicalWorkspaceRoot =
         chat.owningBinding.kind === "project"
           ? validateProjectWorkspaceRoot(chat.owningBinding.workspaceRoot, chat.owningBinding.workspaceDisplayName)
@@ -83,6 +76,9 @@ export class OmpSessionRegistry {
         savedPath: this.deps.resolveOmpExecutable?.(),
         simulateMissing: process.env.OMP_DESKTOP_SIMULATE_MISSING_OMP === "1",
       });
+      if (this.startingAdaptersByChatId.get(chatId) !== startPromise) {
+        throw new Error("Chat session disposed during startup.");
+      }
       const ompBin = launchSpec.executablePath;
       const ompArgsPrefix = launchSpec.argsPrefix;
 
@@ -189,17 +185,9 @@ export class OmpSessionRegistry {
         await adapter.start({
           ompExecutablePath: ompBin,
           ompArgsPrefix,
-          scope:
-            chat.owningBinding.kind === "project"
-              ? {
-                  kind: "project",
-                  workspaceId: chat.owningBinding.workspaceId,
-                  canonicalWorkspaceRoot: canonicalWorkspaceRoot!,
-                }
-              : {
-                  kind: "standalone",
-                  standaloneCwd,
-                },
+          scope: chat.owningBinding.kind === "project"
+            ? { kind: "project", workspaceId: chat.owningBinding.workspaceId, canonicalWorkspaceRoot: canonicalWorkspaceRoot! }
+            : { kind: "standalone", standaloneCwd },
           approvalMode: "always-ask",
           sessionDir,
           resumeSession: true,
@@ -208,7 +196,8 @@ export class OmpSessionRegistry {
           requireProtocolV2: true,
           shutdownTimeoutMs: 5_000,
         });
-        if (!adapter.isRunning()) {
+        if (!adapter.isRunning() || this.startingAdaptersByChatId.get(chatId) !== startPromise) {
+          await adapter.dispose();
           throw new Error("OMP runtime exited before startup completed.");
         }
         this.adaptersByChatId.set(chatId, adapter);
@@ -231,7 +220,9 @@ export class OmpSessionRegistry {
     try {
       return await startPromise;
     } finally {
-      this.startingAdaptersByChatId.delete(chatId);
+      if (this.startingAdaptersByChatId.get(chatId) === startPromise) {
+        this.startingAdaptersByChatId.delete(chatId);
+      }
     }
   }
 
@@ -245,10 +236,7 @@ export class OmpSessionRegistry {
     const trimmed = text.trim();
     if (!trimmed) return { ok: false, error: "Prompt text cannot be empty." };
 
-    if (trimmed === "/clear") {
-      if (this.activePromptByChatId.has(chatId) || this.startingAdaptersByChatId.has(chatId)) {
-        return { ok: false, error: "Cannot clear context while a turn or runtime startup is in progress." };
-      }
+    const recordUserPrompt = () => {
       chat.composerDraft = "";
       const userMessage: ChatMessage = {
         messageId: `user-${Date.now()}-${chat.messages.length}`,
@@ -258,27 +246,21 @@ export class OmpSessionRegistry {
       };
       store.appendAndPersistChatMessage(chatId, userMessage);
       this.deps.broadcastChatMessage(chatId, userMessage);
+    };
+
+    if (trimmed === "/clear") {
+      if (this.activePromptByChatId.has(chatId) || this.startingAdaptersByChatId.has(chatId)) {
+        return { ok: false, error: "Cannot clear context while a turn or runtime startup is in progress." };
+      }
+      recordUserPrompt();
       const res = await this.clearContext(chatId);
       return res.ok ? { ok: true, agentInvoked: false } : { ok: false, error: res.error };
     }
 
-    const attempt: ActivePromptAttempt = {
-      token: ++this.nextPromptToken,
-      aborted: false,
-      dispatched: false,
-    };
+    const attempt: ActivePromptAttempt = { token: ++this.nextPromptToken, aborted: false, dispatched: false };
     this.activePromptByChatId.set(chatId, attempt);
-
     // Main process is the single source of truth for transcript messages and persistence.
-    chat.composerDraft = "";
-    const userMessage: ChatMessage = {
-      messageId: `user-${Date.now()}-${chat.messages.length}`,
-      role: "user",
-      text: trimmed,
-      isRestoredMessage: false,
-    };
-    store.appendAndPersistChatMessage(chatId, userMessage);
-    this.deps.broadcastChatMessage(chatId, userMessage);
+    recordUserPrompt();
 
     try {
       let adapter: OmpRuntimeAdapter;
@@ -343,9 +325,7 @@ export class OmpSessionRegistry {
     const startingAdapter = this.startingAdapterInstancesByChatId.get(chatId);
     const readyAdapter = this.adaptersByChatId.get(chatId);
 
-    if (attempt) {
-      attempt.aborted = true;
-    }
+    if (attempt) attempt.aborted = true;
 
     // If the prompt was already dispatched to a running adapter, send RPC abort.
     if (readyAdapter && readyAdapter.isRunning() && (!attempt || attempt.dispatched)) {
@@ -362,12 +342,7 @@ export class OmpSessionRegistry {
     }
 
     if (attempt || startingAdapter) {
-      this.deps.sendOmpEvent(chatId, {
-        type: "prompt_result",
-        agentInvoked: false,
-        status: "aborted",
-        sessionSettled: true,
-      });
+      this.deps.sendOmpEvent(chatId, { type: "prompt_result", agentInvoked: false, status: "aborted", sessionSettled: true });
       const targetChat = store.chats.get(chatId);
       if (targetChat) {
         const abortedMsg = store.appendAndPersistChatMessage(chatId, {
@@ -376,9 +351,7 @@ export class OmpSessionRegistry {
           text: "Turn aborted.",
           isRestoredMessage: false,
         });
-        if (abortedMsg) {
-          this.deps.broadcastChatMessage(chatId, abortedMsg);
-        }
+        if (abortedMsg) this.deps.broadcastChatMessage(chatId, abortedMsg);
       }
     }
   }
@@ -480,12 +453,36 @@ export class OmpSessionRegistry {
     return this.runQueueAction(chatId, (a) => a.promoteQueuedMessage(message));
   }
 
+  async disposeChatSession(chatId: string): Promise<void> {
+    const attempt = this.activePromptByChatId.get(chatId);
+    if (attempt) {
+      attempt.aborted = true;
+      this.activePromptByChatId.delete(chatId);
+    }
+    const ready = this.adaptersByChatId.get(chatId);
+    const starting = this.startingAdapterInstancesByChatId.get(chatId);
+    const hadInflightStart = this.startingAdaptersByChatId.delete(chatId);
+    if (ready) {
+      this.deps.store.diagnostics.promptRequestCount += ready.getPromptRequestCount();
+      this.adaptersByChatId.delete(chatId);
+    }
+    this.startingAdapterInstancesByChatId.delete(chatId);
+    const targets = Array.from(new Set<OmpRuntimeAdapter>([...(ready ? [ready] : []), ...(starting ? [starting] : [])]));
+    if (targets.length > 0) await Promise.allSettled(targets.map((adapter) => adapter.dispose()));
+    if (attempt || starting || ready || hadInflightStart) {
+      this.deps.sendOmpEvent(chatId, { type: "prompt_result", agentInvoked: false, status: "aborted", sessionSettled: true });
+    }
+  }
+
   async disposeAll(): Promise<void> {
+    for (const attempt of this.activePromptByChatId.values()) attempt.aborted = true;
+    this.activePromptByChatId.clear();
     const activeAdapters = Array.from(new Set<OmpRuntimeAdapter>([
       ...this.adaptersByChatId.values(), ...this.startingAdapterInstancesByChatId.values(),
     ]));
     this.adaptersByChatId.clear();
     this.startingAdapterInstancesByChatId.clear();
+    this.startingAdaptersByChatId.clear();
     await Promise.allSettled([
       ...activeAdapters.map((adapter) => adapter.dispose()),
       this.commandCatalog.disposeAll(),

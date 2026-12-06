@@ -23,6 +23,10 @@ const bridge: DesktopBridgeApi = {
   openFolderDialog: () => ipcRenderer.invoke("omp-desktop:open-folder-dialog"),
   createProjectChat: (workspaceId: string) =>
     ipcRenderer.invoke("omp-desktop:create-project-chat", workspaceId),
+  createStandaloneChat: () => ipcRenderer.invoke("omp-desktop:create-standalone-chat"),
+  deleteChat: (chatId: string) => ipcRenderer.invoke("omp-desktop:delete-chat", chatId),
+  removeWorkspace: (workspaceId: string) =>
+    ipcRenderer.invoke("omp-desktop:remove-workspace", workspaceId),
   listDirectory: (workspaceRoot: string, relativeDir: string) =>
     ipcRenderer.invoke("omp-desktop:list-directory", workspaceRoot, relativeDir),
   searchWorkspaceFiles: (workspaceId: string, query: string, limit?: number) =>

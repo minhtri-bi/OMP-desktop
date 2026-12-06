@@ -1,4 +1,5 @@
 export * from "./git-contracts";
+export * from "./preview-contracts";
 export * from "./runtime-contracts";
 import type {
   BlockedNavigationEvent,
@@ -12,6 +13,13 @@ import type {
   WorkspaceGitDiff,
   WorkspaceGitStatus,
 } from "./git-contracts";
+import type {
+  PreviewAssetPayload,
+  PreviewBounds,
+  SourceFileContent,
+  WriteSourceFileRequest,
+  WriteSourceFileResult,
+} from "./preview-contracts";
 import type {
   ClearContextResult,
   CreateWorktreeResult,
@@ -242,99 +250,6 @@ export type PathResolutionResult =
   | { ok: true; descriptor: ResolvedPreviewDescriptor }
   | { ok: false; code: PathResolutionErrorCode; message: string; displayTarget: string };
 
-export interface SourceFileContent {
-  canonicalPath: string;
-  displayPath: string;
-  language: string;
-  content: string;
-  lineCount: number;
-  truncated: boolean;
-  isBinary?: boolean;
-  byteLength?: number;
-  mtimeMs?: number;
-  contentHash?: string;
-}
-
-export interface ImagePreviewData {
-  kind: "image";
-  canonicalPath: string;
-  displayPath: string;
-  mimeType: string;
-  bytes: Uint8Array;
-  byteLength: number;
-}
-
-export interface SpreadsheetSheetData {
-  name: string;
-  rows: string[][];
-  totalRows: number;
-  totalCols: number;
-  truncatedRows: boolean;
-  truncatedCols: boolean;
-}
-
-export interface SpreadsheetPreviewData {
-  kind: "spreadsheet";
-  canonicalPath: string;
-  displayPath: string;
-  format: "xlsx" | "csv" | "tsv";
-  sheets: SpreadsheetSheetData[];
-  byteLength: number;
-  warning?: string;
-}
-
-export type DocxBlock =
-  | { kind: "heading"; level: 1 | 2 | 3 | 4 | 5 | 6; text: string }
-  | { kind: "paragraph"; text: string }
-  | { kind: "list-item"; text: string; ordered: boolean }
-  | { kind: "table"; rows: string[][] };
-
-export interface DocxPreviewData {
-  kind: "docx";
-  canonicalPath: string;
-  displayPath: string;
-  blocks: DocxBlock[];
-  truncated: boolean;
-  byteLength: number;
-  warning?: string;
-}
-
-export type PreviewAssetPayload = ImagePreviewData | SpreadsheetPreviewData | DocxPreviewData;
-
-export interface WriteSourceFileRequest {
-  canonicalPath: string;
-  owningBinding: ChatWorkspaceBinding;
-  content: string;
-  expectedMtimeMs?: number;
-  expectedContentHash?: string;
-  forceOverwrite?: boolean;
-}
-
-export type WriteSourceFileErrorCode =
-  | "CONFLICT"
-  | "OUT_OF_WORKSPACE"
-  | "UNSAFE_PATH_SYNTAX"
-  | "STANDALONE_READ_ONLY"
-  | "FILE_TOO_LARGE"
-  | "MISSING_FILE"
-  | "WRITE_FAILED";
-
-export type WriteSourceFileResult =
-  | {
-      ok: true;
-      canonicalPath: string;
-      mtimeMs: number;
-      contentHash: string;
-      lineCount: number;
-    }
-  | {
-      ok: false;
-      code: WriteSourceFileErrorCode;
-      message: string;
-      diskMtimeMs?: number;
-      diskContentHash?: string;
-    };
-
 export interface FolderEntry {
   name: string;
   relativePath: string;
@@ -390,13 +305,6 @@ export interface ChatThread {
   composerDraft: string;
 }
 
-export interface PreviewBounds {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
 export interface RuntimeDiagnostics {
   ompStatus: "idle" | "ready" | "no-configured-model" | "error";
   ompVersion: string | null;
@@ -419,10 +327,33 @@ export interface OpenFolderResult {
   chat: ChatThread;
 }
 
+export interface DeleteChatResult {
+  ok: boolean;
+  deletedChatId: string;
+  chats: ChatThread[];
+  activeChatId: string;
+  activeWorkspaceId: string | null;
+  error?: string;
+}
+
+export interface RemoveWorkspaceResult {
+  ok: boolean;
+  removedWorkspaceId: string;
+  removedChatIds: string[];
+  workspaces: WorkspaceDescriptor[];
+  chats: ChatThread[];
+  activeChatId: string;
+  activeWorkspaceId: string | null;
+  error?: string;
+}
+
 export interface DesktopBridgeApi {
   getBootstrap(): Promise<BootstrapPayload>;
   openFolderDialog(): Promise<OpenFolderResult | null>;
   createProjectChat(workspaceId: string): Promise<ChatThread | null>;
+  createStandaloneChat(): Promise<ChatThread>;
+  deleteChat(chatId: string): Promise<DeleteChatResult>;
+  removeWorkspace(workspaceId: string): Promise<RemoveWorkspaceResult>;
   listDirectory(workspaceRoot: string, relativeDir: string): Promise<FolderEntry[]>;
   searchWorkspaceFiles(workspaceId: string, query: string, limit?: number): Promise<WorkspaceSearchResult | null>;
   getWorkspaceGitStatus(workspaceId: string): Promise<WorkspaceGitStatus | null>;

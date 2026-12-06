@@ -353,6 +353,17 @@ export class TerminalSessionManager {
     }
   }
 
+  disposeWorkspaceSessions(workspaceId: string): void {
+    if (!workspaceId || typeof workspaceId !== "string") {
+      return;
+    }
+    for (const [sessionId, session] of Array.from(this.sessions.entries())) {
+      if (session.workspaceId === workspaceId) {
+        this.killSession(sessionId);
+      }
+    }
+  }
+
   disposeAll(): void {
     this.disposed = true;
     for (const sessionId of Array.from(this.sessions.keys())) {

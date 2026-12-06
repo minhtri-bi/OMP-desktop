@@ -11,6 +11,7 @@ import type {
 } from "../shared/contracts";
 import { MainAppStore } from "./app-store";
 import { HostToolsController } from "./host-tools-bridge";
+import { registerChatCrudIpcHandlers } from "./ipc/chat-crud-ipc";
 import { registerGitIpcHandlers } from "./ipc/git-ipc";
 import { registerOmpIpcHandlers } from "./ipc/omp-ipc";
 import { registerPreviewIpcHandlers } from "./ipc/preview-ipc";
@@ -128,6 +129,12 @@ function registerIpcHandlers(): void {
     },
   });
   registerTerminalIpcHandlers({
+    terminalManager,
+  });
+  registerChatCrudIpcHandlers({
+    store,
+    sessionRegistry,
+    workspaceWatcher,
     terminalManager,
   });
 }
