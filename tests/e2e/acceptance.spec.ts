@@ -2652,7 +2652,9 @@ test("Stage 6E: Collapsible right preview pane on demand and multiple independen
     await expect(win.getByTestId("composer-input")).toHaveValue("Draft in workspace-a Chat 3");
 
     // 7. Unified Chat Tree: direct standalone chat at top level, project chats nested under collapsible folder branches
-    await expect(win.locator('#chat-list > [data-testid="chat-item-chat-standalone-default"]')).toHaveCount(1);
+    await expect(
+      win.locator('#chat-list > .chat-tree-direct-row [data-testid="chat-item-chat-standalone-default"]'),
+    ).toHaveCount(1);
     const wsABranchChats = win.getByTestId("workspace-chats-ws-fixture-a");
     await expect(wsABranchChats).toBeVisible();
     await expect(wsABranchChats.getByTestId("chat-item-chat-restored-workspace-a-001")).toBeVisible();
@@ -2855,6 +2857,204 @@ rl.on("close", () => process.exit(0));
     await expect(popover).toBeHidden();
   } finally {
     await app6f.close();
+    fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
+  }
+});
+
+test("Stage 6G: Create & delete Direct Chats, delete folder child chats, and safely remove folders (leaving disk files untouched)", async () => {
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "omp-desktop-e2e-6g-"));
+  const userData6g = path.join(stageDir, "user-data");
+  const fixtures6g = path.join(stageDir, "fixtures");
+  fs.mkdirSync(userData6g, { recursive: true });
+  copyDirRecursive(path.resolve(process.cwd(), "tests", "fixtures"), fixtures6g);
+
+  const wsBSentinel = path.join(fixtures6g, "workspace-b", "DO_NOT_DELETE_ME.txt");
+  const wsASentinel = path.join(fixtures6g, "workspace-a", "KEEP_ME_ON_DISK.txt");
+  fs.writeFileSync(wsBSentinel, "workspace-b-disk-intact", "utf8");
+  fs.writeFileSync(wsASentinel, "workspace-a-disk-intact", "utf8");
+
+  const launchArgs = [path.resolve(process.cwd())];
+  if (process.platform === "linux") {
+    launchArgs.push("--no-sandbox", "--disable-gpu-sandbox");
+  }
+
+  const launchApp = async (): Promise<ElectronApplication> =>
+    electron.launch({
+      args: launchArgs,
+      env: {
+        ...process.env,
+        OMP_DESKTOP_FIXTURE_ROOT: fixtures6g,
+        OMP_DESKTOP_USER_DATA: userData6g,
+      },
+    });
+
+  let app6g: ElectronApplication | null = await launchApp();
+  let app6gRestart: ElectronApplication | null = null;
+
+  try {
+    const win = await app6g.firstWindow();
+    await win.waitForLoadState("domcontentloaded");
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Restored Workspace A Chat");
+
+    // 1. Create Direct Chats via + Direct button
+    const directBtn = win.getByTestId("new-standalone-chat-btn");
+    await expect(directBtn).toBeVisible();
+    await expect(directBtn).toHaveText("+ Direct");
+
+    await directBtn.click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Direct Chat 2");
+    await expect(win.getByTestId("active-chat-scope")).toHaveText("Standalone (no project folder)");
+    await expect(win.getByTestId("composer-input")).toBeFocused();
+    await expect(win.getByTestId("composer-input")).toHaveValue("");
+    await expect(win.locator("#chat-list > .chat-tree-direct-row")).toHaveCount(2);
+
+    await win.getByTestId("composer-input").fill("Draft in Direct Chat 2");
+    const direct2Row = win.locator("#chat-list > .chat-tree-direct-row", { hasText: "Direct Chat 2" });
+    await expect(direct2Row).toHaveCount(1);
+    const direct2Id = (await direct2Row.getAttribute("data-testid"))!.replace(/^chat-row-/, "");
+
+    await directBtn.click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Direct Chat 3");
+    await expect(win.locator("#chat-list > .chat-tree-direct-row")).toHaveCount(3);
+    const direct3Row = win.locator("#chat-list > .chat-tree-direct-row", { hasText: "Direct Chat 3" });
+    const direct3Id = (await direct3Row.getAttribute("data-testid"))!.replace(/^chat-row-/, "");
+
+    // 2. Delete active Direct Chat 3, then delete background default standalone chat
+    await win.getByTestId(`chat-delete-${direct3Id}`).click();
+    await expect(win.getByTestId(`chat-item-${direct3Id}`)).toHaveCount(0);
+    await expect(win.locator("#chat-list > .chat-tree-direct-row")).toHaveCount(2);
+
+    await win.getByTestId(`chat-item-${direct2Id}`).click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Direct Chat 2");
+    await expect(win.getByTestId("composer-input")).toHaveValue("Draft in Direct Chat 2");
+
+    await win.getByTestId("chat-delete-chat-standalone-default").click();
+    await expect(win.getByTestId("chat-item-chat-standalone-default")).toHaveCount(0);
+    await expect(win.locator("#chat-list > .chat-tree-direct-row")).toHaveCount(1);
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Direct Chat 2");
+    await expect(win.getByTestId("composer-input")).toHaveValue("Draft in Direct Chat 2");
+
+    // 3. Create & delete a Project Child Chat (verifies open tab cleanup & sibling fallback)
+    await win.getByTestId("workspace-new-chat-ws-fixture-a").click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("workspace-a Chat 2");
+    const wsAChildren = win.getByTestId("workspace-chats-ws-fixture-a");
+    await expect(wsAChildren.locator(".chat-tree-child-item")).toHaveCount(2);
+    const wsAChat2Row = wsAChildren.locator(".chat-tree-child-row", { hasText: "workspace-a Chat 2" });
+    const wsAChat2Id = (await wsAChat2Row.getAttribute("data-testid"))!.replace(/^chat-row-/, "");
+
+    await win.getByTestId("tree-entry-src/hello.ts").click();
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    await expect(win.getByTestId("source-viewer")).toBeVisible();
+
+    await win.getByTestId(`chat-delete-${wsAChat2Id}`).click();
+    await expect(win.getByTestId(`chat-item-${wsAChat2Id}`)).toHaveCount(0);
+    await expect(wsAChildren.locator(".chat-tree-child-item")).toHaveCount(1);
+    await expect(win.getByTestId("active-chat-title")).toHaveText("Restored Workspace A Chat");
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+
+    // 4. Safely remove workspace-b via Clay confirmation modal (Cancel, Escape, airspace, Confirm + disk intact)
+    await win.getByTestId("workspace-new-chat-ws-fixture-b").click();
+    await expect(win.getByTestId("active-chat-title")).toHaveText("workspace-b Chat");
+    const wsBChatRow = win.getByTestId("workspace-chats-ws-fixture-b").locator(".chat-tree-child-row");
+    await expect(wsBChatRow).toHaveCount(1);
+    const wsBChatId = (await wsBChatRow.first().getAttribute("data-testid"))!.replace(/^chat-row-/, "");
+
+    const getVisibleViews = async (): Promise<number> =>
+      app6g!.evaluate(({ BrowserWindow }) => {
+        const mainWin = BrowserWindow.getAllWindows()[0];
+        if (!mainWin) return 0;
+        const children = mainWin.contentView.children as Array<{ getVisible?: () => boolean }>;
+        return children.filter((c) => typeof c.getVisible === "function" && c.getVisible()).length;
+      });
+
+    await win.getByTestId("new-browser-tab-btn").click();
+    await expect(win.getByTestId("preview-pane")).toBeVisible();
+    const urlInput = win.getByTestId("browser-url-input");
+    await urlInput.fill(`http://127.0.0.1:${probeServerPort}/`);
+    await win.getByTestId("browser-go-btn").click();
+    await expect.poll(getVisibleViews).toBe(1);
+
+    const removeModal = win.getByTestId("remove-workspace-modal");
+    await win.getByTestId("workspace-remove-ws-fixture-b").click();
+    await expect(removeModal).toBeVisible();
+    await expect.poll(getVisibleViews).toBe(0);
+    await expect(removeModal).toContainText("workspace-b");
+    await expect(win.getByTestId("remove-workspace-chat-count")).toContainText("1 linked chat");
+    await expect(win.getByTestId("remove-workspace-safe-notice")).toContainText(
+      "Files and folders on your disk will NOT be deleted.",
+    );
+
+    // Cancel leaves workspace-b intact and restores WebContentsView airspace
+    await win.getByTestId("cancel-remove-workspace-btn").click();
+    await expect(removeModal).toBeHidden();
+    await expect(win.getByTestId("chat-tree-branch-ws-fixture-b")).toBeVisible();
+    await expect.poll(getVisibleViews).toBe(1);
+
+    // Escape closes modal without removing workspace-b
+    await win.getByTestId("workspace-remove-ws-fixture-b").click();
+    await expect(removeModal).toBeVisible();
+    await expect.poll(getVisibleViews).toBe(0);
+    await win.keyboard.press("Escape");
+    await expect(removeModal).toBeHidden();
+    await expect(win.getByTestId("chat-tree-branch-ws-fixture-b")).toBeVisible();
+    await expect.poll(getVisibleViews).toBe(1);
+
+    // Confirm removes folder + child chats from sidebar while leaving disk files untouched
+    await win.getByTestId("workspace-remove-ws-fixture-b").click();
+    await expect(removeModal).toBeVisible();
+    await win.getByTestId("confirm-remove-workspace-btn").click();
+    await expect(removeModal).toBeHidden();
+    await expect(win.getByTestId("chat-tree-branch-ws-fixture-b")).toHaveCount(0);
+    await expect(win.getByTestId(`chat-item-${wsBChatId}`)).toHaveCount(0);
+    await expect(win.getByTestId("preview-pane")).toBeHidden();
+    await expect.poll(getVisibleViews).toBe(0);
+
+    // Verify disk files inside workspace-b are 100% untouched
+    expect(fs.existsSync(path.join(fixtures6g, "workspace-b"))).toBe(true);
+    expect(fs.readFileSync(wsBSentinel, "utf8")).toBe("workspace-b-disk-intact");
+
+    // Verify desktop-state.json persisted exact removals
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(userData6g, "desktop-state.json"), "utf8"),
+    ) as {
+      workspaces: Array<{ workspaceId: string }>;
+      chats: Array<{ chatId: string; title: string }>;
+    };
+    expect(persisted.workspaces.some((w) => w.workspaceId === "ws-fixture-b")).toBe(false);
+    expect(persisted.workspaces.some((w) => w.workspaceId === "ws-fixture-a")).toBe(true);
+    expect(persisted.chats.some((c) => c.chatId === wsBChatId)).toBe(false);
+    expect(persisted.chats.some((c) => c.chatId === direct3Id)).toBe(false);
+    expect(persisted.chats.some((c) => c.chatId === wsAChat2Id)).toBe(false);
+    expect(persisted.chats.some((c) => c.chatId === direct2Id)).toBe(true);
+
+    // 5. Relaunch against same userData -> removals persist; deleting last chat auto-provisions fallback
+    await app6g.close();
+    app6g = null;
+
+    app6gRestart = await launchApp();
+    const win2 = await app6gRestart.firstWindow();
+    await win2.waitForLoadState("domcontentloaded");
+    await expect(win2.getByTestId("chat-tree-branch-ws-fixture-b")).toHaveCount(0);
+    await expect(win2.getByTestId("chat-item-chat-standalone-default")).toHaveCount(0);
+    await expect(win2.getByTestId(`chat-item-${direct2Id}`)).toBeVisible();
+    await expect(win2.getByTestId("chat-tree-branch-ws-fixture-a")).toBeVisible();
+
+    // Remove remaining workspace-a, then delete the very last chat -> fresh fallback Standalone Chat
+    await win2.getByTestId("workspace-remove-ws-fixture-a").click();
+    await expect(win2.getByTestId("remove-workspace-modal")).toBeVisible();
+    await win2.getByTestId("confirm-remove-workspace-btn").click();
+    await expect(win2.getByTestId("remove-workspace-modal")).toBeHidden();
+    await expect(win2.getByTestId("chat-tree-branch-ws-fixture-a")).toHaveCount(0);
+    expect(fs.readFileSync(wsASentinel, "utf8")).toBe("workspace-a-disk-intact");
+
+    await win2.getByTestId(`chat-delete-${direct2Id}`).click();
+    await expect(win2.getByTestId(`chat-item-${direct2Id}`)).toHaveCount(0);
+    await expect(win2.locator("#chat-list > .chat-tree-direct-row")).toHaveCount(1);
+    await expect(win2.getByTestId("active-chat-title")).toHaveText("Standalone Chat");
+    await expect(win2.getByTestId("active-chat-scope")).toHaveText("Standalone (no project folder)");
+  } finally {
+    if (app6g) await app6g.close();
+    if (app6gRestart) await app6gRestart.close();
     fs.rmSync(stageDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 100 });
   }
 });

@@ -97,6 +97,7 @@ export interface ShellElements {
   collapsePreviewPaneBtn: HTMLButtonElement;
   newWorktreeBtn: HTMLButtonElement;
   chatListEl: HTMLElement;
+  newStandaloneChatBtn: HTMLButtonElement;
   newProjectChatBtn: HTMLButtonElement;
   explorerHeadingEl: HTMLElement;
   fileTreeEl: HTMLElement;
@@ -151,6 +152,7 @@ export interface ShellElements {
   scopedFolderModalEl: HTMLElement;
   worktreeModalEl: HTMLElement;
   ompSetupModalEl: HTMLElement;
+  removeWorkspaceModalEl: HTMLElement;
   runtimeBadgeEl: HTMLElement | null;
 }
 
@@ -225,7 +227,10 @@ export interface ShellContext {
   prefetchAvailableCommands: (chatId: string, options?: { force?: boolean }) => void;
   closeSlashAutocomplete: () => void;
   renderActiveChat: () => void;
+  createStandaloneChat: () => Promise<void>;
   createProjectChat: (workspaceId: string) => Promise<void>;
+  deleteChat: (chatId: string) => Promise<void>;
+  closeRemoveWorkspaceModal: (options?: { restoreIsolatedView?: boolean }) => Promise<void>;
   switchActiveChat: (nextChatId: string) => Promise<void>;
   syncRightPaneLayout: () => void;
   setRightPaneOpen: (open: boolean) => Promise<void>;
@@ -297,6 +302,7 @@ export function queryShellElements(): ShellElements {
     collapsePreviewPaneBtn: document.getElementById("collapse-preview-pane-btn") as HTMLButtonElement,
     newWorktreeBtn: document.getElementById("new-worktree-btn") as HTMLButtonElement,
     chatListEl: document.getElementById("chat-list")!,
+    newStandaloneChatBtn: document.getElementById("new-standalone-chat-btn") as HTMLButtonElement,
     newProjectChatBtn: document.getElementById("new-project-chat-btn") as HTMLButtonElement,
     explorerHeadingEl: document.getElementById("explorer-heading")!,
     fileTreeEl: document.getElementById("file-tree")!,
@@ -351,6 +357,7 @@ export function queryShellElements(): ShellElements {
     scopedFolderModalEl: document.getElementById("scoped-folder-modal")!,
     worktreeModalEl: document.getElementById("worktree-modal")!,
     ompSetupModalEl: document.getElementById("omp-setup-modal")!,
+    removeWorkspaceModalEl: document.getElementById("remove-workspace-modal")!,
     runtimeBadgeEl: document.getElementById("runtime-badge"),
   };
 }
@@ -406,4 +413,56 @@ export function resolveTargetWorkspaceForNewChat(state: ShellState): WorkspaceDe
     };
   }
   return null;
+}
+
+export function chatBelongsToWorkspace(chat: ChatThread, ws: WorkspaceDescriptor): boolean {
+  if (chat.owningBinding.kind !== "project") return false;
+  const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
+  return (
+    chat.owningBinding.workspaceId === ws.workspaceId ||
+    norm(chat.owningBinding.workspaceRoot) === norm(ws.workspaceRoot)
+  );
+}
+
+export function cancelDraftSyncTimer(state: ShellState): void {
+  if (state.draftSyncTimer) {
+    clearTimeout(state.draftSyncTimer);
+    state.draftSyncTimer = null;
+  }
+}
+
+export function collectChatOpenTabs(state: ShellState, chatId: string): OpenTab[] {
+  const seen = new Set<OpenTab>();
+  for (const tab of state.openTabsByChatId.get(chatId) ?? []) {
+    seen.add(tab);
+  }
+  if (state.activeChatId === chatId) {
+    for (const tab of state.openTabs) {
+      seen.add(tab);
+    }
+  }
+  return Array.from(seen);
+}
+
+export function clearChatClientMaps(state: ShellState, chatId: string): void {
+  if (state.activeChatId === chatId) {
+    cancelDraftSyncTimer(state);
+  }
+  state.openTabsByChatId.delete(chatId);
+  state.activeTabKeyByChatId.delete(chatId);
+  state.turnActiveChats.delete(chatId);
+  state.streamingTextByChatId.delete(chatId);
+  state.pendingDialogsByChatId.delete(chatId);
+  state.pendingOpenUrlByChatId.delete(chatId);
+  state.unconfiguredModelChatIds.delete(chatId);
+  const dialogContainer = state.dialogContainerByChatId.get(chatId);
+  if (dialogContainer) {
+    dialogContainer.remove();
+    state.dialogContainerByChatId.delete(chatId);
+  }
+  state.sessionMetaByChatId.delete(chatId);
+  state.queuedMessagesByChatId.delete(chatId);
+  state.hostToolsEnabledByChatId.delete(chatId);
+  state.availableCommandsByChatId.delete(chatId);
+  state.loadingCommandsChatIds.delete(chatId);
 }

@@ -53,6 +53,25 @@
   flex-shrink: 0;
 }
 
+.chat-tree-section .section-header {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  padding: 0 2px;
+}
+
+.chat-tree-section .section-header-actions {
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.chat-tree-section .section-header-actions .btn-inline {
+  padding: 3px 6px;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
 .item-list {
   display: flex;
   flex-direction: column;
@@ -68,7 +87,15 @@
   gap: 3px;
   max-height: 296px;
   overflow-y: auto;
-  padding: 1px 2px 3px;
+  padding: 1px 1px 3px;
+}
+
+.chat-tree::-webkit-scrollbar {
+  width: 5px;
+}
+
+.chat-tree::-webkit-scrollbar-thumb {
+  border-width: 1px;
 }
 
 .chat-tree-branch {
@@ -77,20 +104,20 @@
   gap: 2px;
 }
 
-.chat-tree-folder-row {
+.workspace-row.chat-tree-folder-row {
   gap: 2px;
-  padding: 2px 3px 2px 2px;
+  padding: 2px 2px 2px 1px;
 }
 
 .chat-tree-toggle-btn {
   border: none;
   background: transparent;
   color: var(--clay-ink-muted);
-  width: 22px;
+  width: 16px;
   height: 24px;
   padding: 0;
   border-radius: var(--radius-cell);
-  font-size: 11px;
+  font-size: 10.5px;
   line-height: 1;
   cursor: pointer;
   flex-shrink: 0;
@@ -105,52 +132,94 @@
   color: var(--clay-ink);
 }
 
-.chat-tree-folder-btn {
-  padding: 5px 4px;
+.workspace-row .chat-tree-folder-btn {
+  padding: 4px 2px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .chat-tree-folder-main {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
 .chat-tree-count {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   color: var(--clay-ink-secondary);
   background: var(--clay-well);
   box-shadow: var(--clay-shadow-inset);
   border-radius: var(--radius-pill);
-  padding: 0 6px;
-  line-height: 17px;
+  padding: 0 5px;
+  line-height: 15px;
   flex-shrink: 0;
 }
 
 .chat-tree-children {
-  margin: 2px 0 5px 12px;
-  padding-left: 11px;
+  margin: 2px 0 4px 8px;
+  padding-left: 8px;
   border-left: 1.5px solid var(--clay-edge-strong);
   display: flex;
   flex-direction: column;
   gap: 3px;
 }
 
-.chat-tree-child-item {
-  position: relative;
-  padding: 5px 9px;
-  font-size: 12.5px;
+.chat-tree-item-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  transition:
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    box-shadow var(--dur-press) var(--ease-out);
 }
 
-.chat-tree-child-item::before {
+.chat-tree-item-row:hover {
+  background: var(--clay-hover);
+}
+
+.chat-tree-item-row.active {
+  background: var(--clay-surface);
+  border-color: var(--clay-edge-subtle);
+  box-shadow: var(--clay-shadow-sm);
+}
+
+.chat-tree-item-row .nav-item {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.chat-tree-item-row .nav-item:hover,
+.chat-tree-item-row .nav-item.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.chat-tree-item-row .nav-item.active {
+  color: var(--clay-accent-ink);
+  font-weight: 600;
+}
+
+.chat-tree-child-row {
+  position: relative;
+}
+
+.chat-tree-child-row::before {
   content: "";
   position: absolute;
-  left: -11px;
+  left: -8px;
   top: 50%;
-  width: 9px;
+  width: 6px;
   height: 1.5px;
   border-radius: 1px;
   background: var(--clay-edge-strong);
@@ -158,15 +227,80 @@
   pointer-events: none;
 }
 
-.chat-tree-direct-item {
-  padding: 6px 9px;
+.chat-tree-item-row .chat-tree-child-item {
+  padding: 4px 3px 4px 6px;
+  font-size: 12px;
+  gap: 4px;
+}
+
+.chat-tree-item-row .chat-tree-direct-item {
+  padding: 5px 3px 5px 7px;
+  gap: 4px;
 }
 
 .chat-tree-item-main {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  flex: 1;
   min-width: 0;
+}
+
+.chat-tree-delete-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--clay-ink-muted);
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin-right: 1px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.45;
+  transition:
+    opacity var(--dur-hover) ease,
+    background-color var(--dur-hover) ease,
+    border-color var(--dur-hover) ease,
+    color var(--dur-hover) ease,
+    transform var(--dur-press) var(--ease-out);
+}
+
+.chat-tree-item-row:hover .chat-tree-delete-btn,
+.chat-tree-item-row:focus-within .chat-tree-delete-btn,
+.workspace-row:hover .chat-tree-delete-btn,
+.workspace-row:focus-within .chat-tree-delete-btn,
+.chat-tree-delete-btn:hover,
+.chat-tree-delete-btn:focus-visible {
+  opacity: 1;
+}
+
+.chat-tree-delete-btn:hover {
+  background: var(--clay-danger-soft);
+  border-color: var(--clay-danger-border);
+  color: var(--clay-danger);
+}
+
+.chat-tree-delete-btn:active {
+  transform: scale(0.95);
+  background: var(--clay-danger-hover);
+  color: var(--clay-danger);
+}
+
+.chat-tree-delete-btn:focus-visible {
+  outline: 2px solid var(--clay-accent);
+  outline-offset: 2px;
+  box-shadow: var(--clay-focus-ring);
+}
+
+.workspace-remove-btn {
+  margin-right: 1px;
 }
 
 .chat-tree-node-icon {
@@ -210,7 +344,7 @@
   flex: 1;
   min-width: 0;
   width: auto;
-  padding-right: 4px;
+  padding: 4px 2px;
   background: transparent;
   border-color: transparent;
   box-shadow: none;
@@ -237,7 +371,9 @@
 
 .workspace-new-chat-btn {
   flex-shrink: 0;
-  margin-right: 2px;
+  margin-right: 0;
+  padding: 2px 4px;
+  font-size: 10px;
   white-space: nowrap;
 }
 
@@ -294,6 +430,7 @@
 .chat-item-label-group {
   display: flex;
   flex-direction: column;
+  flex: 1;
   min-width: 0;
   gap: 1px;
 }
@@ -305,10 +442,10 @@
 }
 
 .chat-status-pill {
-  padding: 1px 7px;
+  padding: 1px 5px;
   border-radius: var(--radius-pill);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 600;
   white-space: nowrap;
   flex-shrink: 0;
@@ -459,4 +596,90 @@
 .git-status-renamed {
   background: var(--clay-cobalt-soft);
   color: var(--clay-cobalt);
+}
+
+/* Sculpted Clay Remove Folder Confirmation Modal */
+.overlay-card.remove-workspace-card {
+  width: min(470px, 100%);
+}
+
+.remove-workspace-body {
+  padding: 18px 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.remove-workspace-lead {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--clay-ink);
+}
+
+.remove-workspace-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--clay-well);
+  border: 1px solid var(--clay-edge-subtle);
+  box-shadow: var(--clay-shadow-inset);
+}
+
+.remove-workspace-path {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--clay-ink);
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.remove-workspace-chat-count {
+  font-size: 12px;
+  color: var(--clay-ink-secondary);
+}
+
+.remove-workspace-safe-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--clay-accent-soft);
+  border: 1px solid var(--clay-accent-border);
+  color: var(--clay-accent-ink);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.remove-workspace-safe-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--clay-accent);
+  color: var(--clay-surface);
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.remove-workspace-safe-copy {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-tree-item-row,
+  .chat-tree-delete-btn {
+    transition-property: background-color, border-color, color, opacity;
+  }
+
+  .chat-tree-delete-btn:active {
+    transform: none;
+  }
 }

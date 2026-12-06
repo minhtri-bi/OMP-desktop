@@ -6,10 +6,10 @@ import {
   getActiveTab,
   getAllOpenTabs,
   queryShellElements,
-  resolveTargetWorkspaceForNewChat,
   type ShellContext,
 } from "./state/shell-state";
 import { handleWorkspaceFsChanged } from "./state/workspace-events";
+import { hasVisibleShellOverlay } from "./views/a11y-overlay";
 import { hideSiblingPopover, renderBreadcrumbs } from "./views/breadcrumbs";
 import { handleBrowserNavState } from "./views/browser-toolbar";
 import {
@@ -51,10 +51,14 @@ import {
   wireSessionControlActions,
 } from "./views/session-controls";
 import {
+  closeRemoveWorkspaceModal,
   createProjectChat,
+  createStandaloneChat,
+  deleteChat,
   persistActiveChatDraft,
   renderChatList,
   renderWorkspaces,
+  wireSidebarActions,
 } from "./views/sidebar";
 import {
   closeSlashAutocomplete,
@@ -108,6 +112,11 @@ function focusBrowserUrlInput(forceSelect: boolean): void {
   }
 }
 
+async function withRemoveModalClosed(task: () => Promise<void>): Promise<void> {
+  await closeRemoveWorkspaceModal(ctx, { restoreIsolatedView: false });
+  await task();
+}
+
 const ctx: ShellContext = {
   api,
   state,
@@ -135,7 +144,10 @@ const ctx: ShellContext = {
   prefetchAvailableCommands: (chatId, options) => prefetchAvailableCommands(ctx, chatId, options),
   closeSlashAutocomplete: () => closeSlashAutocomplete(ctx),
   renderActiveChat: () => renderActiveChat(ctx),
+  createStandaloneChat: () => createStandaloneChat(ctx),
   createProjectChat: (workspaceId) => createProjectChat(ctx, workspaceId),
+  deleteChat: (chatId) => deleteChat(ctx, chatId),
+  closeRemoveWorkspaceModal: (options) => closeRemoveWorkspaceModal(ctx, options),
   switchActiveChat: async (nextChatId) => {
     closeSlashAutocomplete(ctx);
     await switchActiveChat(ctx, nextChatId);
@@ -143,9 +155,9 @@ const ctx: ShellContext = {
   },
   syncRightPaneLayout: () => syncRightPaneLayout(ctx),
   setRightPaneOpen: (open) => setRightPaneOpen(ctx, open),
-  openWorktreeModal: () => openWorktreeModal(ctx),
+  openWorktreeModal: () => withRemoveModalClosed(() => openWorktreeModal(ctx)),
   closeWorktreeModal: (options) => closeWorktreeModal(ctx, options),
-  openOmpSetupModal: () => openOmpSetupModal(ctx),
+  openOmpSetupModal: () => withRemoveModalClosed(() => openOmpSetupModal(ctx)),
   closeOmpSetupModal: (options) => closeOmpSetupModal(ctx, options),
   openFileReference: (params) => openFileReference(ctx, params),
   openBrowserTab: (initialUrl) => openBrowserTab(ctx, initialUrl),
@@ -157,16 +169,25 @@ const ctx: ShellContext = {
   renderBreadcrumbs: (tab) => renderBreadcrumbs(ctx, tab),
   renderToolbar: (tab) => renderToolbar(ctx, tab),
   renderConflictBanner: (tab) => renderConflictBanner(ctx, tab),
-  activateTab: (tabKey, options) => activateTab(ctx, tabKey, options),
+  activateTab: async (tabKey, options) => {
+    await activateTab(ctx, tabKey, options);
+    if (!els.removeWorkspaceModalEl.classList.contains("hidden")) await api.hideIsolatedViews();
+  },
   closeTab: (tabKey) => closeTab(ctx, tabKey),
-  syncActiveIsolatedViewBounds: () => syncActiveIsolatedViewBounds(ctx),
+  syncActiveIsolatedViewBounds: async () => {
+    if (!els.removeWorkspaceModalEl.classList.contains("hidden")) {
+      await api.hideIsolatedViews();
+      return;
+    }
+    await syncActiveIsolatedViewBounds(ctx);
+  },
   openQuickSearch: () => {
     closeSlashAutocomplete(ctx);
-    return openQuickSearch(ctx);
+    return withRemoveModalClosed(() => openQuickSearch(ctx));
   },
   closeQuickSearch: (options) => closeQuickSearch(ctx, options),
   openScopedFolderPopover: (owningBinding, relativeDir) =>
-    openScopedFolderPopover(ctx, owningBinding, relativeDir),
+    withRemoveModalClosed(() => openScopedFolderPopover(ctx, owningBinding, relativeDir)),
   closeScopedFolderPopover: (options) => closeScopedFolderPopover(ctx, options),
   reloadSourceTab: (tabKey) => reloadSourceTab(ctx, tabKey),
   saveSourceTab: (tabKey, options) => saveSourceTab(ctx, tabKey, options),
@@ -191,6 +212,7 @@ function flushPendingDraftSync(): void {
 els.dismissErrorBtn.addEventListener("click", () => ctx.clearError());
 wireSessionControlActions(ctx);
 wireSlashAutocompleteEvents(ctx);
+wireSidebarActions(ctx);
 
 els.quickSearchBtn.addEventListener("click", () => {
   void ctx.openQuickSearch();
@@ -198,10 +220,6 @@ els.quickSearchBtn.addEventListener("click", () => {
 
 els.gitRefreshBtn.addEventListener("click", () => {
   void ctx.renderGitRail();
-});
-
-els.newWorktreeBtn.addEventListener("click", () => {
-  void ctx.openWorktreeModal();
 });
 
 els.runtimeBadgeEl?.addEventListener("click", () => {
@@ -223,11 +241,7 @@ window.addEventListener("keydown", (ev) => {
     void ctx.openQuickSearch();
     return;
   }
-  const hasOpenModal =
-    !els.quickSearchModalEl.classList.contains("hidden") ||
-    !els.scopedFolderModalEl.classList.contains("hidden") ||
-    !els.worktreeModalEl.classList.contains("hidden") ||
-    !els.ompSetupModalEl.classList.contains("hidden");
+  const hasOpenModal = hasVisibleShellOverlay(els);
   if (ev.ctrlKey && !ev.altKey && !ev.metaKey && ev.key === "Tab" && !hasOpenModal && state.openTabs.length > 1) {
     ev.preventDefault();
     const curIdx = state.openTabs.findIndex((t) => t.tabKey === state.activeTabKey);
@@ -264,12 +278,6 @@ els.openFolderBtn.addEventListener("click", async () => {
   await ctx.switchActiveChat(chat.chatId);
   await ctx.renderFileTree();
   await ctx.renderGitRail();
-});
-
-els.newProjectChatBtn.addEventListener("click", async () => {
-  const target = resolveTargetWorkspaceForNewChat(state);
-  if (!target) return;
-  await ctx.createProjectChat(target.workspaceId);
 });
 
 els.newTerminalTabBtn.addEventListener("click", async () => {
@@ -417,7 +425,7 @@ async function boot(): Promise<void> {
     handleIncomingChatMessage(ctx, payload);
   });
   api.onOmpEvent((payload) => {
-    handleIncomingOmpEvent(ctx, payload);
+    if (state.chats.some((c) => c.chatId === payload.chatId)) handleIncomingOmpEvent(ctx, payload);
   });
   api.onWorkspaceFsChanged((event) => {
     handleWorkspaceFsChanged(ctx, event);

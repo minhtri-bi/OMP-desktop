@@ -60,13 +60,13 @@
               <h2>Chats</h2>
               <div class="section-header-actions">
                 <button
-                  id="new-worktree-btn"
-                  class="btn-inline hidden"
+                  id="new-standalone-chat-btn"
+                  class="btn-inline"
                   type="button"
-                  data-testid="new-worktree-btn"
-                  title="Create isolated .worktrees/ project session"
+                  data-testid="new-standalone-chat-btn"
+                  title="Start a new direct chat without a project folder"
                 >
-                  + Worktree
+                  + Direct
                 </button>
                 <button
                   id="new-project-chat-btn"
@@ -76,6 +76,15 @@
                   title="Start a new independent chat for the active project"
                 >
                   + New Chat
+                </button>
+                <button
+                  id="new-worktree-btn"
+                  class="btn-inline hidden"
+                  type="button"
+                  data-testid="new-worktree-btn"
+                  title="Create isolated .worktrees/ project session"
+                >
+                  + Worktree
                 </button>
               </div>
             </div>
@@ -318,6 +327,15 @@
         aria-modal="true"
         aria-label="OMP Runtime Setup and Telemetry"
         data-testid="omp-setup-modal"
+      ></div>
+
+      <div
+        id="remove-workspace-modal"
+        class="overlay-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Remove folder from workspace list"
+        data-testid="remove-workspace-modal"
       ></div>
     </div>
 
